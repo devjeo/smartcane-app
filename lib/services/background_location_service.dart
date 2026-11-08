@@ -161,8 +161,10 @@ void _onServiceStart(ServiceInstance service) async {
   // The screen starts a walk with the 'startWalk' message; a walk that was
   // running when the service restarted is picked up again here.
   WalkRunner.instance.attach(service);
-  // generate random session ID for this background tracking session
-  final sessionId = DateTime.now().millisecondsSinceEpoch.toString();
+  // Session ID for the current stretch of tracking. A new one is made every
+  // time the cane goes offline (see stopStream), so a new online period is a
+  // new session even if the app was never closed.
+  var sessionId = DateTime.now().millisecondsSinceEpoch.toString();
 
   // ---- Movement-driven, filtered location sending -----------------------
   //
@@ -245,7 +247,10 @@ void _onServiceStart(ServiceInstance service) async {
     if (posSub == null) return;
     await posSub!.cancel();
     posSub = null;
-    print('=== LOCATION: GPS stream stopped ===');
+    // The cane went offline (or was unlinked): the next time it is online
+    // is a new session.
+    sessionId = DateTime.now().millisecondsSinceEpoch.toString();
+    print('=== LOCATION: GPS stream stopped, next session $sessionId ===');
   }
 
   /// Every 15 s: keep the stream in step with the cane's online state and

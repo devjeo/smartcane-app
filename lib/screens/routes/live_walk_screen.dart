@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../models/geo_point.dart';
@@ -48,10 +49,26 @@ class _LiveWalkScreenState extends State<LiveWalkScreen> {
   RealtimeChannel? _channel;
   Timer? _poll;
   GoogleMapController? _map;
+  bool _myLocOn = false; // guardian's own blue dot
+
+  /// Turns on the guardian's own position on the map. Fails quietly: without
+  /// permission or GPS the walk is shown exactly as before.
+  Future<void> _enableMyLocation() async {
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) return;
+      var perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.denied) {
+        perm = await Geolocator.requestPermission();
+      }
+      if (perm == LocationPermission.denied || perm == LocationPermission.deniedForever) return;
+      if (mounted) setState(() => _myLocOn = true);
+    } catch (_) {}
+  }
 
   @override
   void initState() {
     super.initState();
+    _enableMyLocation();
     _refresh(first: true);
     if (widget.sessionId == null) {
       _channel = _service.subscribeToSessions(widget.deviceId, _onRealtime);
@@ -407,6 +424,7 @@ class _LiveWalkScreenState extends State<LiveWalkScreen> {
                     off ? BitmapDescriptor.hueRed : BitmapDescriptor.hueAzure),
               ),
           },
+          myLocationEnabled: _myLocOn,
           myLocationButtonEnabled: false,
           zoomControlsEnabled: false,
           mapToolbarEnabled: false,

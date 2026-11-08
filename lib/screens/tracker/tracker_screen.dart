@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../models/device_model.dart';
@@ -67,6 +68,8 @@ class _TrackerScreenState extends State<TrackerScreen>
   DateTime? _lastHistoryAt;      // newest recorded history point
   List<GeofenceZone> _zones = [];
   static const _staleAfter = Duration(minutes: 5);
+  // No location for this long inside one session means the cane was away: a new session.
+  static const _sessionGap = Duration(minutes: 30);
 
   String? _tappedTripId;
   String? _tappedTripText;
@@ -88,6 +91,14 @@ class _TrackerScreenState extends State<TrackerScreen>
   DateTime _followIgnoreUntil = DateTime.fromMillisecondsSinceEpoch(0);
   Timer? _liveTimer; // tells the cane phone "a guardian is watching"
   final JumpGuard _jumpGuard = JumpGuard();
+
+  // ---- Guardian's own position ----------------------------------------
+  // The guardian's phone location is drawn as the standard blue dot, so they
+  // can see themselves and the cane on the same map. Needs location permission;
+  // without it the map works exactly as before.
+  bool _myLocOn = false;
+  LatLng? _guardianPos;
+  StreamSubscription<Position>? _guardianSub;
 
   // Drawn objects are cached so the map does not re-send them every frame.
   final Map<String, _SmoothedTrail> _smoothCache = {};
@@ -114,12 +125,57 @@ class _TrackerScreenState extends State<TrackerScreen>
     _dbService.setLiveWatch(widget.deviceId, seconds: 75);
     _liveTimer = Timer.periodic(const Duration(seconds: 25),
         (_) => _dbService.setLiveWatch(widget.deviceId, seconds: 75));
+    _startGuardianLocation();
   }
 
   final _dbService = SupabaseService.instance;
 
+  /// Shows the guardian's own position (blue dot) and keeps it updated so the
+  /// "you are X m from the cane" chip stays current. Fails quietly: a denied
+  /// permission or a disabled GPS just means no blue dot.
+  Future<void> _startGuardianLocation() async {
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) return;
+      var perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.denied) {
+        perm = await Geolocator.requestPermission();
+      }
+      if (perm == LocationPermission.denied || perm == LocationPermission.deniedForever) return;
+      if (!mounted) return;
+      setState(() => _myLocOn = true);
+
+      _guardianSub = Geolocator.getPositionStream(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          distanceFilter: 5, // metres: no rebuild for GPS jitter
+        ),
+      ).listen((p) {
+        if (!mounted) return;
+        setState(() => _guardianPos = LatLng(p.latitude, p.longitude));
+      }, onError: (_) {});
+    } catch (_) {
+      // No guardian position: the map still tracks the cane.
+    }
+  }
+
+  /// Distance in metres from the guardian to the cane, or null if either is unknown.
+  double? get _guardianToCaneM {
+    final g = _guardianPos;
+    if (g == null || !_hasRealLocation) return null;
+    final c = _pinLocation;
+    return haversineM(g.latitude, g.longitude, c.latitude, c.longitude);
+  }
+
+  /// "You're at the cane" within 25 m, otherwise the distance.
+  String _distanceText(double m) {
+    if (m < 25) return "You're at the cane";
+    if (m < 1000) return "You're ${m.round()} m away";
+    return "You're ${(m / 1000).toStringAsFixed(1)} km away";
+  }
+
   @override
   void dispose() {
+    _guardianSub?.cancel();
     _statusTimer?.cancel();
     _liveTimer?.cancel();
     _moveCtrl.dispose();
@@ -153,12 +209,25 @@ class _TrackerScreenState extends State<TrackerScreen>
       final Map<String, List<LatLng>> coordsBySession = {};
       final Map<String, List<int>> timesBySession = {};
 
+      // Rows are oldest first. Older data was saved with one session_id for as
+      // long as the app stayed open (even across offline periods), so a gap of
+      // more than _sessionGap inside one session_id starts a new session.
+      final gapMs = _sessionGap.inMilliseconds;
+      final partOf = <String, int>{}; // session_id -> current part number
+      final lastMsOf = <String, int>{}; // session_id -> time of its previous row
       for (final row in rows) {
-        final sId = row['session_id']?.toString() ?? 'unknown';
+        final rawId = row['session_id']?.toString() ?? 'unknown';
+        final ms = DateTime.parse(row['created_at']).millisecondsSinceEpoch;
+        final prev = lastMsOf[rawId];
+        var part = partOf[rawId] ?? 0;
+        if (prev != null && ms - prev > gapMs) part++;
+        partOf[rawId] = part;
+        lastMsOf[rawId] = ms;
+        final sId = part == 0 ? rawId : '$rawId#$part';
         coordsBySession.putIfAbsent(sId, () => []);
         timesBySession.putIfAbsent(sId, () => []);
         coordsBySession[sId]!.add(LatLng((row['latitude'] as num).toDouble(), (row['longitude'] as num).toDouble()));
-        timesBySession[sId]!.add(DateTime.parse(row['created_at']).millisecondsSinceEpoch);
+        timesBySession[sId]!.add(ms);
       }
 
       final sessionKeys = coordsBySession.keys.toList().reversed.toList();
@@ -292,6 +361,10 @@ class _TrackerScreenState extends State<TrackerScreen>
         final newCoord = LatLng((newData['latitude'] as num).toDouble(), (newData['longitude'] as num).toDouble());
         // Safety net: ignore an impossible jump (the phone already filters).
         final accepted = _jumpGuard.accept(newCoord, DateTime.now());
+        // First position after a long silence = the cane came back: it is a
+        // new session, so reload the history instead of extending the old line.
+        final prevAt = _locationAt;
+        final cameBack = accepted && prevAt != null && DateTime.now().difference(prevAt) > _sessionGap;
         if (accepted) _animateTo(newCoord); // glide the pin (must run before the state change)
         if (accepted) setState(() {
           _caneLocation = newCoord;
@@ -314,6 +387,7 @@ class _TrackerScreenState extends State<TrackerScreen>
             _trips = updated;
           }
         });
+        if (cameBack) _fetchInitialData();
       }
       if (newData['battery_level'] != null) setState(() => _battery = newData['battery_level']);
       if (newData.containsKey('activity_status')) {
@@ -535,10 +609,36 @@ class _TrackerScreenState extends State<TrackerScreen>
               polygons: _buildPolygons(),
               polylines: _buildPolylines(),
               markers: _buildMarkers(shown),
-              myLocationEnabled: false,
+              myLocationEnabled: _myLocOn, // guardian's own blue dot
               myLocationButtonEnabled: false,
             ),
           ),
+
+          // How far the guardian is from the cane (under the back button)
+          if (_guardianToCaneM != null)
+            Positioned(
+              left: 20,
+              top: insets.top + 70,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(18),
+                  boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 5)],
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(_guardianToCaneM! < 25 ? Icons.check_circle : Icons.straighten,
+                        size: 16,
+                        color: _guardianToCaneM! < 25 ? const Color(0xFF22C55E) : const Color(0xFF1E293B)),
+                    const SizedBox(width: 6),
+                    Text(_distanceText(_guardianToCaneM!),
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF1E293B))),
+                  ],
+                ),
+              ),
+            ),
 
           // Back (left) and recenter (right)
           Positioned(
