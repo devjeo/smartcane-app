@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:android_intent_plus/android_intent.dart';
 import 'package:android_intent_plus/flag.dart';
 import 'package:another_telephony/telephony.dart';
-import 'package:flutter_tts/flutter_tts.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' show Helper;
 import 'package:geolocator/geolocator.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -11,6 +10,7 @@ import 'package:phone_state/phone_state.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'call_log.dart';
+import 'speech_service.dart';
 
 /// SOLO cane users: when the cane's SOS creates a `sos_events` row, this runs
 /// INSIDE the always-running tracking service (like UserCallRunner) and
@@ -33,9 +33,6 @@ class SosLadderRunner {
   static const _stale = Duration(seconds: 120);
 
   SupabaseClient get _db => Supabase.instance.client;
-  final FlutterTts _tts = FlutterTts();
-  bool _ttsReady = false;
-
   RealtimeChannel? _channel;
   String? _uid;
   String? _activeId;
@@ -317,16 +314,7 @@ class SosLadderRunner {
     }
   }
 
-  Future<void> _say(String text) async {
-    try {
-      if (!_ttsReady) {
-        _ttsReady = true;
-        await _tts.setLanguage('en-US');
-        await _tts.setSpeechRate(0.45);
-      }
-      await _tts.speak(text);
-    } catch (_) {}
-  }
+  Future<void> _say(String text) => SpeechService.instance.speak(text);
 }
 
 class _Contact {

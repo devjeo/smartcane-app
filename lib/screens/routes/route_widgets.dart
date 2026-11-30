@@ -72,7 +72,7 @@ class StepsList extends StatelessWidget {
           subtitle: s.isArrival
               ? null
               : Text('then ${formatDistance(s.distM)}',
-                  style: const TextStyle(fontSize: 12, color: AppColors.textSub)),
+                  style: const TextStyle(fontSize: 14, color: AppColors.textSub)),
         );
       },
     );
@@ -95,14 +95,14 @@ class SourceBadge extends StatelessWidget {
     final fg = destination
         ? AppColors.success
         : drawn
-            ? const Color(0xFFB45309)
+            ? const Color(0xFFA94C08)
             : AppColors.primary;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(8)),
       child: Text(
         destination ? 'Destination' : (drawn ? 'Hand drawn' : 'Google'),
-        style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: fg),
+        style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: fg),
       ),
     );
   }

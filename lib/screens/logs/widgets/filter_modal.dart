@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../a11y/semantics_helpers.dart';
 import 'package:intl/intl.dart';
 import '../../../theme/app_colors.dart';
 
@@ -98,9 +99,12 @@ class _FilterModalSheetState extends State<FilterModalSheet> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text('Filter Logs',
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppColors.textMain)),
+              A11yHeading(
+                child: const Text('Filter Logs',
+                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppColors.textMain)),
+              ),
               IconButton(
+                tooltip: 'Close filters',
                 icon: const Icon(Icons.close, color: AppColors.textSub),
                 onPressed: () => Navigator.of(context).pop(),
               ),
@@ -111,8 +115,8 @@ class _FilterModalSheetState extends State<FilterModalSheet> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('Select Device',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.textMain)),
+                  A11yHeading(child: const Text('Select Device',
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.textMain))),
                   const SizedBox(height: 15),
                   _ChipWrap(
                     options: widget.devices,
@@ -120,8 +124,8 @@ class _FilterModalSheetState extends State<FilterModalSheet> {
                     onSelected: (v) => setState(() => _activeDevice = v),
                   ),
                   const SizedBox(height: 10),
-                  const Text('Event Type',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.textMain)),
+                  A11yHeading(child: const Text('Event Type',
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.textMain))),
                   const SizedBox(height: 15),
                   _ChipWrap(
                     options: widget.categories,
@@ -129,8 +133,8 @@ class _FilterModalSheetState extends State<FilterModalSheet> {
                     onSelected: (v) => setState(() => _activeCategory = v),
                   ),
                   const SizedBox(height: 25),
-                  const Text('Date',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.textMain)),
+                  A11yHeading(child: const Text('Date',
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.textMain))),
                   const SizedBox(height: 15),
                   _ChipWrap(
                     options: kDateOptions,
@@ -212,7 +216,13 @@ class _ChipWrap extends StatelessWidget {
       runSpacing: 10,
       children: options.map((option) {
         final isActive = option == active;
-        return GestureDetector(
+        final text = labelFor?.call(option) ?? option;
+        return A11yButton(
+          label: text,
+          hint: 'Double tap to choose',
+          selected: isActive,
+          onTap: () => onSelected(option),
+          child: GestureDetector(
           onTap: () => onSelected(option),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
@@ -229,6 +239,7 @@ class _ChipWrap extends StatelessWidget {
                 color: isActive ? Colors.white : AppColors.textSub,
               ),
             ),
+          ),
           ),
         );
       }).toList(),

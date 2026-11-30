@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../a11y/semantics_helpers.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -453,8 +454,10 @@ class LogsScreenState extends State<LogsScreen> with WidgetsBindingObserver {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text('System Logs',
-                      style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: AppColors.textMain)),
+                  A11yHeading(
+                    child: const Text('System Logs',
+                        style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: AppColors.textMain)),
+                  ),
                   Stack(
                     clipBehavior: Clip.none,
                     children: [
@@ -467,6 +470,7 @@ class LogsScreenState extends State<LogsScreen> with WidgetsBindingObserver {
                           border: Border.all(color: AppColors.border),
                         ),
                         child: IconButton(
+                          tooltip: _isFilterActive ? 'Filter logs. A filter is on' : 'Filter logs',
                           padding: EdgeInsets.zero,
                           icon: Icon(Icons.tune,
                               size: 20, color: _isFilterActive ? AppColors.primary : AppColors.textMain),
@@ -500,12 +504,16 @@ class LogsScreenState extends State<LogsScreen> with WidgetsBindingObserver {
                 children: [
                   _QuickChip(
                     label: 'All',
+                    spoken: 'All logs',
+                    hint: 'Shows every log',
                     selected: !_alertsOnly,
                     onTap: () => setState(() => _alertsOnly = false),
                   ),
                   const SizedBox(width: 8),
                   _QuickChip(
                     label: 'Alerts',
+                    spoken: 'Alerts only',
+                    hint: 'Shows only alerts',
                     selected: _alertsOnly,
                     onTap: () {
                       setState(() => _alertsOnly = true);
@@ -529,8 +537,8 @@ class LogsScreenState extends State<LogsScreen> with WidgetsBindingObserver {
                 child: Row(
                   children: [
                     Expanded(
-                      child: Text(_loadError!,
-                          style: const TextStyle(fontSize: 13, color: AppColors.alert)),
+                      child: LiveText(_loadError!,
+                          style: const TextStyle(fontSize: 14, color: AppColors.alert)),
                     ),
                     TextButton(
                       onPressed: _fetchLogs,
@@ -646,7 +654,7 @@ class LogsScreenState extends State<LogsScreen> with WidgetsBindingObserver {
     return const Padding(
       padding: EdgeInsets.symmetric(vertical: 16),
       child: Center(
-        child: Text('No older logs', style: TextStyle(fontSize: 12, color: AppColors.textSub)),
+        child: Text('No older logs', style: TextStyle(fontSize: 14, color: AppColors.textSub)),
       ),
     );
   }
@@ -666,7 +674,10 @@ class _SectionHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = header.isSos ? AppColors.alert : AppColors.textSub;
-    return Padding(
+    return SpeakGroup(
+      header: true,
+      label: '${header.label}, ${Spoken.count(header.count, 'log')}',
+      child: Padding(
       padding: const EdgeInsets.only(top: 4, bottom: 10),
       child: Row(
         children: [
@@ -676,13 +687,14 @@ class _SectionHeader extends StatelessWidget {
           ],
           Text(header.label.toUpperCase(),
               style: TextStyle(
-                  fontSize: 12,
+                  fontSize: 14,
                   fontWeight: FontWeight.bold,
                   letterSpacing: 0.8,
                   color: color)),
           const SizedBox(width: 8),
-          Text('${header.count}', style: TextStyle(fontSize: 12, color: color)),
+          Text('${header.count}', style: TextStyle(fontSize: 14, color: color)),
         ],
+      ),
       ),
     );
   }
@@ -690,17 +702,26 @@ class _SectionHeader extends StatelessWidget {
 
 class _QuickChip extends StatelessWidget {
   final String label;
+  final String spoken; // what TalkBack says; contains [label]
+  final String hint;
   final bool selected;
   final VoidCallback onTap;
   const _QuickChip({
     required this.label,
+    required this.spoken,
+    required this.hint,
     required this.selected,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
+    return A11yButton(
+      label: spoken,
+      hint: hint,
+      selected: selected,
+      onTap: onTap,
+      child: InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(20),
       child: Container(
@@ -712,9 +733,10 @@ class _QuickChip extends StatelessWidget {
         ),
         child: Text(label,
             style: TextStyle(
-                fontSize: 13,
+                fontSize: 14,
                 fontWeight: FontWeight.bold,
                 color: selected ? Colors.white : AppColors.textMain)),
+      ),
       ),
     );
   }
@@ -727,9 +749,26 @@ class _LogCard extends StatelessWidget {
 
   const _LogCard({required this.log, required this.expanded, required this.onTap});
 
+  /// One sentence per fact, so a log is one stop: what happened, when, the
+  /// whole description (not the 2-line cut), which cane, and what is attached.
+  String _spoken() => Spoken.join([
+        log.title,
+        log.time,
+        log.desc,
+        'Cane: ${log.device}',
+        if (log.imagePath != null) 'Has a photo',
+        if (log.hasLocation) 'Has a location',
+      ]);
+
   @override
   Widget build(BuildContext context) {
-    return InkWell(
+    // The summary is one stop; the open details (and their buttons) follow.
+    return Semantics(
+      container: true,
+      button: true,
+      label: _spoken(),
+      hint: expanded ? 'Expanded. Double tap to collapse' : 'Double tap to see details',
+      child: InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(15),
       child: Container(
@@ -748,7 +787,7 @@ class _LogCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
+            ExcludeSemantics(child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Container(
@@ -777,7 +816,7 @@ class _LogCard extends StatelessWidget {
                           ),
                           Text(log.time,
                               style: const TextStyle(
-                                  fontSize: 12, color: AppColors.textSub, fontWeight: FontWeight.w500)),
+                                  fontSize: 14, color: AppColors.textSub, fontWeight: FontWeight.w500)),
                         ],
                       ),
                       const SizedBox(height: 4),
@@ -790,7 +829,7 @@ class _LogCard extends StatelessWidget {
                         children: [
                           Text(log.device.toUpperCase(),
                               style: const TextStyle(
-                                  fontSize: 11,
+                                  fontSize: 14,
                                   fontWeight: FontWeight.bold,
                                   color: AppColors.primary,
                                   letterSpacing: 0.5)),
@@ -814,7 +853,7 @@ class _LogCard extends StatelessWidget {
                   child: const Icon(Icons.chevron_right, size: 20, color: AppColors.textSub),
                 ),
               ],
-            ),
+            )),
             AnimatedSize(
               duration: const Duration(milliseconds: 220),
               curve: Curves.easeOut,
@@ -823,6 +862,7 @@ class _LogCard extends StatelessWidget {
             ),
           ],
         ),
+      ),
       ),
     );
   }
@@ -840,11 +880,11 @@ class _LogDetails extends StatelessWidget {
           children: [
             SizedBox(
                 width: 84,
-                child: Text(k, style: const TextStyle(fontSize: 13, color: AppColors.textSub))),
+                child: Text(k, style: const TextStyle(fontSize: 14, color: AppColors.textSub))),
             Expanded(
                 child: Text(v,
                     style: const TextStyle(
-                        fontSize: 13, color: AppColors.textMain, fontWeight: FontWeight.w600))),
+                        fontSize: 14, color: AppColors.textMain, fontWeight: FontWeight.w600))),
           ],
         ),
       );
@@ -875,7 +915,7 @@ class _LogDetails extends StatelessWidget {
               DateTime.now().difference(log.createdAt) < const Duration(minutes: 2)) ...[
             const SizedBox(height: 10),
             const Text('Photo is uploading…',
-                style: TextStyle(fontSize: 12, color: AppColors.textSub)),
+                style: TextStyle(fontSize: 14, color: AppColors.textSub)),
           ],
           if (log.hasLocation) ...[
             const SizedBox(height: 10),
@@ -884,16 +924,21 @@ class _LogDetails extends StatelessWidget {
             if (log.locationAt != null)
               _row('Phone fix', DateFormat('h:mm:ss a').format(log.locationAt!.toLocal())),
             const SizedBox(height: 6),
-            OutlinedButton.icon(
-              onPressed: _openMaps,
-              icon: const Icon(Icons.map_outlined, size: 18),
-              label: const Text('Open in Maps'),
+            A11yButton(
+              label: 'Open in Maps',
+              hint: 'Opens where this happened in your maps app',
+              onTap: _openMaps,
+              child: OutlinedButton.icon(
+                onPressed: _openMaps,
+                icon: const Icon(Icons.map_outlined, size: 18),
+                label: const Text('Open in Maps'),
+              ),
             ),
           ] else if (log.isEmergency) ...[
             const SizedBox(height: 10),
             const Text(
               'No location attached (the cane was offline, or the phone had not reported a position yet).',
-              style: TextStyle(fontSize: 12, color: AppColors.textSub),
+              style: TextStyle(fontSize: 14, color: AppColors.textSub),
             ),
           ],
         ],
@@ -933,15 +978,20 @@ class _SosPhotoState extends State<_SosPhoto> {
           return box(const Center(
               child: Text('Photo unavailable', style: TextStyle(color: AppColors.textSub))));
         }
-        return GestureDetector(
-          onTap: () => showDialog(
-            context: context,
-            builder: (_) => Dialog(
-              backgroundColor: Colors.black,
-              insetPadding: const EdgeInsets.all(12),
-              child: InteractiveViewer(child: Image.network(url)),
-            ),
-          ),
+        void openFull() => showDialog(
+              context: context,
+              builder: (_) => Dialog(
+                backgroundColor: Colors.black,
+                insetPadding: const EdgeInsets.all(12),
+                child: InteractiveViewer(child: Image.network(url)),
+              ),
+            );
+        return A11yButton(
+          label: 'Photo taken with this log',
+          hint: 'Opens the photo full screen',
+          onTap: openFull,
+          child: GestureDetector(
+          onTap: openFull,
           child: box(Image.network(
             url,
             fit: BoxFit.cover,
@@ -950,6 +1000,7 @@ class _SosPhotoState extends State<_SosPhoto> {
             errorBuilder: (c, e, s) => const Center(
                 child: Text('Photo unavailable', style: TextStyle(color: AppColors.textSub))),
           )),
+          ),
         );
       },
     );

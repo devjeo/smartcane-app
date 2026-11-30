@@ -138,7 +138,25 @@ class _WalkHistoryScreenState extends State<WalkHistoryScreen> {
         borderRadius: BorderRadius.circular(15),
         border: Border.all(color: AppColors.border),
       ),
-      child: InkWell(
+      // One spoken summary per walk: name, when, how long, how far, outcome.
+      child: Semantics(
+        button: true,
+        container: true,
+        excludeSemantics: true,
+        label: '${s.routeName.isEmpty ? 'Walk' : s.routeName}. Started ${_when(s.startedAt)}. '
+            'Took ${_length(s)}. Walked ${formatDistance(s.progressM)} of ${formatDistance(s.totalM)}, '
+            '${(s.fraction * 100).round()} percent. $label.',
+        hint: 'Shows where the walk went',
+        onTap: () => Navigator.of(context).push<void>(
+          MaterialPageRoute(
+            builder: (_) => LiveWalkScreen(
+              deviceId: widget.deviceId,
+              deviceName: widget.deviceName,
+              sessionId: s.id,
+            ),
+          ),
+        ),
+        child: InkWell(
         borderRadius: BorderRadius.circular(15),
         onTap: () => Navigator.of(context).push<void>(
           MaterialPageRoute(
@@ -177,11 +195,11 @@ class _WalkHistoryScreenState extends State<WalkHistoryScreen> {
                             fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.textMain)),
                     const SizedBox(height: 2),
                     Text('${_when(s.startedAt)}  -  ${_length(s)}',
-                        style: const TextStyle(fontSize: 12, color: AppColors.textSub)),
+                        style: const TextStyle(fontSize: 14, color: AppColors.textSub)),
                     const SizedBox(height: 4),
-                    Text('${(s.fraction * 100).round()}% of ${formatDistance(s.totalM)}',
+                    Text('Walked ${formatDistance(s.progressM)} of ${formatDistance(s.totalM)} (${(s.fraction * 100).round()}%)',
                         style: const TextStyle(
-                            fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textSub)),
+                            fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.textSub)),
                   ],
                 ),
               ),
@@ -192,11 +210,12 @@ class _WalkHistoryScreenState extends State<WalkHistoryScreen> {
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Text(label,
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: color)),
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: color)),
               ),
             ],
           ),
         ),
+      ),
       ),
     );
   }

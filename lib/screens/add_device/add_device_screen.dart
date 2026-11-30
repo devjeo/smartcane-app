@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../a11y/semantics_helpers.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import '../../services/supabase_service.dart';
 import 'device_provisioning_service.dart';
@@ -8,9 +9,9 @@ class _Colors {
   static const bg = Color(0xFFF8FAFC);
   static const card = Color(0xFFFFFFFF);
   static const textMain = Color(0xFF1E293B);
-  static const textSub = Color(0xFF64748B);
+  static const textSub = Color(0xFF475569);
   static const border = Color(0xFFE2E8F0);
-  static const primary = Color(0xFF007BFF);
+  static const primary = Color(0xFF0062CC);
   static const accent = Color(0xFF7C3AED);
   static const disabled = Color(0xFFCBD5E1);
   static const danger = Color(0xFFDC2626);
@@ -261,7 +262,7 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   _CircleIconButton(icon: Icons.arrow_back, onTap: _handleBack),
-                  const Text('Add Device', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: _Colors.textMain)),
+                  A11yHeading(child: const Text('Add Device', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: _Colors.textMain))),
                   const SizedBox(width: 40),
                 ],
               ),
@@ -384,10 +385,10 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
           if (_formError.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
-              child: Text(
+              child: LiveText(
                 _formError,
                 textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 13, color: _Colors.danger, height: 1.5),
+                style: const TextStyle(fontSize: 14, color: _Colors.danger, height: 1.5),
               ),
             ),
           _PrimaryButton(
@@ -400,6 +401,10 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
       ),
     );
   }
+
+  /// "4 minutes 32 seconds" for TalkBack (the screen shows "4:32").
+  String get _timeLeftSpoken =>
+      '${Spoken.count(_timeLeft.inMinutes, 'minute')} ${Spoken.count(_timeLeft.inSeconds % 60, 'second')}';
 
   String get _timeLeftLabel {
     final minutes = _timeLeft.inMinutes;
@@ -422,13 +427,17 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
             ),
             // Low error correction = fewer, bigger squares, which a small
             // camera reads far more reliably off a phone screen.
-            child: QrImageView(
+            child: Semantics(
+              container: true,
+              image: true,
+              label: 'Setup QR code. Hold this screen in front of the cane camera.',
+              child: ExcludeSemantics(child: QrImageView(
               data: _qrData,
               version: QrVersions.auto,
               size: 260,
               backgroundColor: Colors.white,
               errorCorrectionLevel: QrErrorCorrectLevel.L,
-            ),
+            ))),
           ),
           const SizedBox(height: 20),
           const Text(
@@ -440,12 +449,14 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
           ),
           const SizedBox(height: 16),
           if (expired)
-            const Text(
+            const LiveText(
               'This code has expired.',
               style: TextStyle(fontSize: 14, color: _Colors.danger, fontWeight: FontWeight.w600),
             )
           else
-            Row(
+            SpeakGroup(
+              label: 'Waiting for your cane. This code expires in $_timeLeftSpoken',
+              child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: _Colors.primary)),
@@ -455,7 +466,7 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
                   style: const TextStyle(fontSize: 14, color: _Colors.textMain, fontWeight: FontWeight.w600),
                 ),
               ],
-            ),
+            )),
           const SizedBox(height: 16),
           TextButton(onPressed: _generateCode, child: const Text('Create a new code')),
           TextButton(onPressed: _backToHotspotForm, child: const Text('Change hotspot details')),
@@ -476,6 +487,11 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
             child: const Icon(Icons.check_circle_outline, size: 40, color: _Colors.success),
           ),
           const SizedBox(height: 20),
+          // One announcement; the technical id is not read out.
+          SpeakGroup(
+            liveRegion: true,
+            label: 'Smart Cane paired! It will show up on your dashboard.',
+            child: Column(children: [
           const Text('Smart Cane paired!', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: _Colors.textMain)),
           if (_pairedDeviceId.isNotEmpty) ...[
             const SizedBox(height: 8),
@@ -486,6 +502,8 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
             'It will show up on your dashboard.',
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 14, color: _Colors.textSub),
+          ),
+            ]),
           ),
           const SizedBox(height: 24),
           _PrimaryButton(
@@ -506,7 +524,7 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
         children: [
           const SizedBox(width: 44, height: 44, child: CircularProgressIndicator(strokeWidth: 3, color: _Colors.primary)),
           const SizedBox(height: 24),
-          Text(message, textAlign: TextAlign.center, style: const TextStyle(fontSize: 15, color: _Colors.textMain, fontWeight: FontWeight.w600)),
+          LiveText(message, textAlign: TextAlign.center, style: const TextStyle(fontSize: 15, color: _Colors.textMain, fontWeight: FontWeight.w600)),
         ],
       ),
     );
@@ -524,7 +542,7 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
             child: const Icon(Icons.error_outline, size: 40, color: _Colors.danger),
           ),
           const SizedBox(height: 20),
-          Text(_errorMessage, textAlign: TextAlign.center, style: const TextStyle(fontSize: 14, color: _Colors.textMain, height: 1.5)),
+          LiveText(_errorMessage, textAlign: TextAlign.center, style: const TextStyle(fontSize: 14, color: _Colors.textMain, height: 1.5)),
           const SizedBox(height: 24),
           _PrimaryButton(label: 'Try Again', color: _Colors.primary, enabled: true, onTap: _backToHotspotForm),
         ],
@@ -588,9 +606,8 @@ class _PrimaryButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: double.infinity,
-      height: 55,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 55, minWidth: double.infinity),
       child: ElevatedButton(
         onPressed: enabled ? onTap : null,
         style: ElevatedButton.styleFrom(
@@ -620,7 +637,12 @@ class _ToggleButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return A11yButton(
+      label: label,
+      hint: active ? null : 'Switches to this option',
+      selected: active,
+      onTap: onTap,
+      child: GestureDetector(
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 12),
@@ -634,6 +656,7 @@ class _ToggleButton extends StatelessWidget {
           label,
           style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: active ? _Colors.textMain : _Colors.textSub),
         ),
+      ),
       ),
     );
   }
@@ -669,7 +692,7 @@ class _LabeledField extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: _Colors.textMain)),
+        ExcludeSemantics(child: Text(label, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: _Colors.textMain))),
         const SizedBox(height: 8),
         Container(
           height: 55,
@@ -684,7 +707,9 @@ class _LabeledField extends StatelessWidget {
               Icon(icon, size: 20, color: _Colors.textSub),
               const SizedBox(width: 10),
               Expanded(
-                child: TextField(
+                child: Semantics(
+                  label: label,
+                  child: TextField(
                   controller: controller,
                   enabled: enabled,
                   maxLength: maxLength,
@@ -705,7 +730,7 @@ class _LabeledField extends StatelessWidget {
                     counterText: '',
                     isDense: true,
                   ),
-                ),
+                )),
               ),
             ],
           ),
@@ -718,10 +743,14 @@ class _LabeledField extends StatelessWidget {
 class _CircleIconButton extends StatelessWidget {
   final IconData icon;
   final VoidCallback onTap;
-  const _CircleIconButton({required this.icon, required this.onTap});
+  final String label;
+  const _CircleIconButton({required this.icon, required this.onTap, this.label = 'Back'});
   @override
   Widget build(BuildContext context) {
-    return InkWell(
+    return SpeakButton(
+      label: label,
+      onTap: onTap,
+      child: InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(20),
       child: Container(
@@ -729,6 +758,7 @@ class _CircleIconButton extends StatelessWidget {
         height: 40,
         decoration: BoxDecoration(color: _Colors.card, shape: BoxShape.circle, border: Border.all(color: _Colors.border)),
         child: Icon(icon, size: 24, color: _Colors.textMain),
+      ),
       ),
     );
   }
@@ -756,7 +786,11 @@ class _StepProgress extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const labels = ['Hotspot', 'Show code', 'Done'];
-    return Padding(
+    // The bars are only visual: say the step in words, and announce changes.
+    return SpeakGroup(
+      liveRegion: true,
+      label: 'Step ${_index + 1} of ${labels.length}: ${labels[_index]}',
+      child: Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(
         children: List.generate(labels.length, (i) {
@@ -772,6 +806,7 @@ class _StepProgress extends StatelessWidget {
             ),
           );
         }),
+      ),
       ),
     );
   }

@@ -1,5 +1,6 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
+import '../../a11y/semantics_helpers.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../services/supabase_service.dart';
@@ -9,11 +10,11 @@ class _Colors {
   static const bg = Color(0xFFF8FAFC);
   static const card = Color(0xFFFFFFFF);
   static const textMain = Color(0xFF1E293B);
-  static const textSub = Color(0xFF64748B);
+  static const textSub = Color(0xFF475569);
   static const border = Color(0xFFE2E8F0);
-  static const primary = Color(0xFF007BFF);
-  static const alert = Color(0xFFEF4444);
-  static const success = Color(0xFF22C55E);
+  static const primary = Color(0xFF0062CC);
+  static const alert = Color(0xFFB91C1C);
+  static const success = Color(0xFF157A39);
 }
 
 /// Route arguments: { 'id': String, 'name': String?, 'lat': double?, 'lng': double? }
@@ -222,6 +223,26 @@ class _DeviceSettingsScreenState extends State<DeviceSettingsScreen> {
     );
   }
 
+  void _openGeofenceEditor() =>
+      Navigator.of(context).pushReplacementNamed('/geofence-editor', arguments: {
+        'id': widget.id,
+        'name': widget.name,
+        'lat': widget.lat,
+        'lng': widget.lng,
+      });
+
+  void _openRoutes() => Navigator.of(context).pushNamed('/routes', arguments: {
+        'id': widget.id,
+        'name': widget.name,
+        'lat': widget.lat,
+        'lng': widget.lng,
+      });
+
+  String get _caneUserLine => _hasUser ? 'Cane user: $_caneUserName' : 'No user linked';
+  String get _caneUserDesc => _hasUser
+      ? 'Carries this cane. Their phone shares the cane location.'
+      : 'Ask the person who carries the cane to open Settings, Link me as a cane user, then scan their QR.';
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -229,7 +250,9 @@ class _DeviceSettingsScreenState extends State<DeviceSettingsScreen> {
       body: SafeArea(
         child: Stack(
           children: [
-            Column(
+            // While the unpair question is open, TalkBack must not reach the
+            // page behind it.
+            ExcludeSemantics(excluding: _isDeleteModalVisible, child: Column(
               children: [
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 15),
@@ -238,7 +261,7 @@ class _DeviceSettingsScreenState extends State<DeviceSettingsScreen> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       _CircleIconButton(icon: Icons.arrow_back, onTap: () => Navigator.of(context).pop()),
-                      Text('$_deviceName Settings', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: _Colors.textMain)),
+                      A11yHeading(child: Text('$_deviceName Settings', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: _Colors.textMain))),
                       const SizedBox(width: 40),
                     ],
                   ),
@@ -284,15 +307,13 @@ class _DeviceSettingsScreenState extends State<DeviceSettingsScreen> {
                       _SectionCard(children: [
                         _SettingRow(icon: Icons.map_outlined, label: 'Enable Geofencing', description: 'Track boundaries and restricted areas', value: _geofencing, onChanged: (v) => setState(() => _geofencing = v)),
                         const _RowDivider(),
-                        InkWell(
-                          onTap: !_geofencing
-                              ? null
-                              : () => Navigator.of(context).pushReplacementNamed('/geofence-editor', arguments: {
-                                    'id': widget.id,
-                                    'name': widget.name,
-                                    'lat': widget.lat,
-                                    'lng': widget.lng,
-                                  }),
+                        A11yButton(
+                          label: 'Manage Geofences. Draw safe boundaries and danger zones',
+                          hint: _geofencing ? 'Opens the geofence editor' : 'Turn on Enable Geofencing first',
+                          enabled: _geofencing,
+                          onTap: _openGeofenceEditor,
+                          child: InkWell(
+                          onTap: !_geofencing ? null : _openGeofenceEditor,
                           child: Padding(
                             padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 15),
                             child: Row(
@@ -312,7 +333,7 @@ class _DeviceSettingsScreenState extends State<DeviceSettingsScreen> {
                                       children: [
                                         Text('Manage Geofences', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: _geofencing ? _Colors.textMain : _Colors.textSub)),
                                         const SizedBox(height: 2),
-                                        const Text('Draw safe boundaries and danger zones', style: TextStyle(fontSize: 12, color: _Colors.textSub)),
+                                        const Text('Draw safe boundaries and danger zones', style: TextStyle(fontSize: 14, color: _Colors.textSub)),
                                       ],
                                     ),
                                   ],
@@ -322,17 +343,17 @@ class _DeviceSettingsScreenState extends State<DeviceSettingsScreen> {
                             ),
                           ),
                         ),
+                        ),
                       ]),
 
                       const _SectionTitle('Walking Routes'),
                       _SectionCard(children: [
-                        InkWell(
-                          onTap: () => Navigator.of(context).pushNamed('/routes', arguments: {
-                            'id': widget.id,
-                            'name': widget.name,
-                            'lat': widget.lat,
-                            'lng': widget.lng,
-                          }),
+                        A11yButton(
+                          label: 'Manage Routes. Saved walks with turn-by-turn steps',
+                          hint: 'Opens the routes for this cane',
+                          onTap: _openRoutes,
+                          child: InkWell(
+                          onTap: _openRoutes,
                           child: const Padding(
                             padding: EdgeInsets.symmetric(vertical: 15, horizontal: 15),
                             child: Row(
@@ -354,7 +375,7 @@ class _DeviceSettingsScreenState extends State<DeviceSettingsScreen> {
                                       children: [
                                         Text('Manage Routes', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: _Colors.textMain)),
                                         SizedBox(height: 2),
-                                        Text('Saved walks with turn-by-turn steps', style: TextStyle(fontSize: 12, color: _Colors.textSub)),
+                                        Text('Saved walks with turn-by-turn steps', style: TextStyle(fontSize: 14, color: _Colors.textSub)),
                                       ],
                                     ),
                                   ],
@@ -363,6 +384,7 @@ class _DeviceSettingsScreenState extends State<DeviceSettingsScreen> {
                               ],
                             ),
                           ),
+                        ),
                         ),
                       ]),
 
@@ -378,7 +400,7 @@ class _DeviceSettingsScreenState extends State<DeviceSettingsScreen> {
                                 Expanded(
                                   child: Text(
                                     'You use this cane yourself. Emergency contacts are managed in Settings > Emergency contacts.',
-                                    style: TextStyle(fontSize: 13, color: _Colors.textSub, height: 1.4),
+                                    style: TextStyle(fontSize: 14, color: _Colors.textSub, height: 1.4),
                                   ),
                                 ),
                               ],
@@ -388,7 +410,9 @@ class _DeviceSettingsScreenState extends State<DeviceSettingsScreen> {
                       ] else ...[
                       const _SectionTitle('Cane User'),
                       _SectionCard(children: [
-                        Padding(
+                        SpeakGroup(
+                          label: Spoken.join([_caneUserLine, _caneUserDesc]),
+                          child: Padding(
                           padding: const EdgeInsets.all(15),
                           child: Row(
                             children: [
@@ -405,12 +429,13 @@ class _DeviceSettingsScreenState extends State<DeviceSettingsScreen> {
                                         _hasUser
                                             ? 'Carries this cane. Their phone shares the cane location.'
                                             : 'Ask the person who carries the cane to open Settings > Link me as a cane user, then scan their QR.',
-                                        style: const TextStyle(fontSize: 12, color: _Colors.textSub, height: 1.4)),
+                                        style: const TextStyle(fontSize: 14, color: _Colors.textSub, height: 1.4)),
                                   ],
                                 ),
                               ),
                             ],
                           ),
+                        ),
                         ),
                         const _RowDivider(),
                         _ActionRow(
@@ -469,13 +494,17 @@ class _DeviceSettingsScreenState extends State<DeviceSettingsScreen> {
                                         TextButton.icon(
                                           onPressed: _generateShareCode,
                                           icon: const Icon(Icons.refresh_outlined, size: 16, color: _Colors.primary),
-                                          label: const Text('Refresh', style: TextStyle(color: _Colors.primary, fontSize: 12, fontWeight: FontWeight.bold)),
+                                          label: const Text('Refresh', style: TextStyle(color: _Colors.primary, fontSize: 14, fontWeight: FontWeight.bold)),
                                           style: TextButton.styleFrom(backgroundColor: const Color(0xFFE0F2FE), padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6)),
                                         ),
                                       ],
                                     ),
                                     const SizedBox(height: 10),
-                                    InkWell(
+                                    A11yButton(
+                                      label: 'Share code: ${Spoken.spelled(_activeShareCode!)}',
+                                      hint: 'Double tap to copy the code',
+                                      onTap: _copyToClipboard,
+                                      child: InkWell(
                                       onTap: _copyToClipboard,
                                       child: Container(
                                         padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 15),
@@ -495,7 +524,8 @@ class _DeviceSettingsScreenState extends State<DeviceSettingsScreen> {
                                         ),
                                       ),
                                     ),
-                                    const Text('This code will expire once used.', style: TextStyle(fontSize: 12, color: _Colors.alert)),
+                                    ),
+                                    const Text('This code will expire once used.', style: TextStyle(fontSize: 14, color: _Colors.alert)),
                                   ],
                                 ),
                               )
@@ -513,7 +543,11 @@ class _DeviceSettingsScreenState extends State<DeviceSettingsScreen> {
                         ),
                       ),
 
-                      InkWell(
+                      A11yButton(
+                        label: 'Unpair $_deviceName',
+                        hint: 'Asks you to confirm first',
+                        onTap: () => setState(() => _isDeleteModalVisible = true),
+                        child: InkWell(
                         onTap: () => setState(() => _isDeleteModalVisible = true),
                         borderRadius: BorderRadius.circular(15),
                         child: Container(
@@ -529,11 +563,12 @@ class _DeviceSettingsScreenState extends State<DeviceSettingsScreen> {
                           ),
                         ),
                       ),
+                      ),
                     ],
                   ),
                 ),
               ],
-            ),
+            )),
             if (_isDeleteModalVisible)
               _RemoveDeviceModal(
                 isUnpairing: _isUnpairing,
@@ -554,8 +589,10 @@ class _SectionTitle extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10, left: 5),
-      child: Text(title.toUpperCase(),
-          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: _Colors.textSub, letterSpacing: 0.5)),
+      child: A11yHeading(
+        child: Text(title.toUpperCase(),
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: _Colors.textSub, letterSpacing: 0.5)),
+      ),
     );
   }
 }
@@ -592,7 +629,9 @@ class _InfoRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
+    return SpeakGroup(
+      label: Spoken.join(['$label: $value', description]),
+      child: Padding(
       padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 15),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -622,12 +661,13 @@ class _InfoRow extends StatelessWidget {
                 ),
                 if (description != null) ...[
                   const SizedBox(height: 2),
-                  Text(description!, style: const TextStyle(fontSize: 12, color: _Colors.textSub, height: 1.4)),
+                  Text(description!, style: const TextStyle(fontSize: 14, color: _Colors.textSub, height: 1.4)),
                 ],
               ],
             ),
           ),
         ],
+      ),
       ),
     );
   }
@@ -644,7 +684,13 @@ class _SettingRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
+    // The text and its Switch are ONE stop, announced as a switch with its
+    // state ("Light Mode, switch, on"); double tap flips it.
+    return SpeakGroup(
+      label: Spoken.join([label, description]),
+      toggled: value,
+      onTap: () => onChanged(!value),
+      child: Padding(
       padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 15),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -666,7 +712,7 @@ class _SettingRow extends StatelessWidget {
                       Text(label, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: _Colors.textMain)),
                       if (description != null) ...[
                         const SizedBox(height: 2),
-                        Text(description!, style: const TextStyle(fontSize: 12, color: _Colors.textSub)),
+                        Text(description!, style: const TextStyle(fontSize: 14, color: _Colors.textSub)),
                       ],
                     ],
                   ),
@@ -677,6 +723,7 @@ class _SettingRow extends StatelessWidget {
           Switch(value: value, onChanged: onChanged, activeColor: Colors.white, activeTrackColor: _Colors.success, inactiveTrackColor: const Color(0xFFCBD5E1)),
         ],
       ),
+      ),
     );
   }
 }
@@ -684,10 +731,14 @@ class _SettingRow extends StatelessWidget {
 class _CircleIconButton extends StatelessWidget {
   final IconData icon;
   final VoidCallback onTap;
-  const _CircleIconButton({required this.icon, required this.onTap});
+  final String label;
+  const _CircleIconButton({required this.icon, required this.onTap, this.label = 'Back'});
   @override
   Widget build(BuildContext context) {
-    return InkWell(
+    return SpeakButton(
+      label: label,
+      onTap: onTap,
+      child: InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(20),
       child: Container(
@@ -695,6 +746,7 @@ class _CircleIconButton extends StatelessWidget {
         height: 40,
         decoration: BoxDecoration(color: _Colors.card, shape: BoxShape.circle, border: Border.all(color: _Colors.border)),
         child: Icon(icon, size: 24, color: _Colors.textMain),
+      ),
       ),
     );
   }
@@ -708,7 +760,12 @@ class _RemoveDeviceModal extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return Semantics(
+      scopesRoute: true,
+      namesRoute: true,
+      explicitChildNodes: true,
+      label: 'Remove device?',
+      child: Container(
       color: const Color(0x990F172A),
       alignment: Alignment.center,
       padding: const EdgeInsets.all(20),
@@ -738,8 +795,8 @@ class _RemoveDeviceModal extends StatelessWidget {
             Row(
               children: [
                 Expanded(
-                  child: SizedBox(
-                    height: 50,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 50),
                     child: ElevatedButton(
                       onPressed: onCancel,
                       style: ElevatedButton.styleFrom(backgroundColor: _Colors.alert, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
@@ -749,8 +806,8 @@ class _RemoveDeviceModal extends StatelessWidget {
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: SizedBox(
-                    height: 50,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 50),
                     child: ElevatedButton(
                       onPressed: isUnpairing ? null : onConfirm,
                       style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFF1F5F9), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
@@ -763,7 +820,7 @@ class _RemoveDeviceModal extends StatelessWidget {
           ],
         ),
       ),
-    );
+    ));
   }
 }
 
@@ -785,7 +842,11 @@ class _ActionRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = destructive ? _Colors.alert : _Colors.primary;
-    return InkWell(
+    return A11yButton(
+      label: label,
+      enabled: enabled,
+      onTap: onTap,
+      child: InkWell(
       onTap: enabled ? onTap : null,
       child: Opacity(
         opacity: enabled ? 1 : 0.5,
@@ -802,6 +863,7 @@ class _ActionRow extends StatelessWidget {
             ],
           ),
         ),
+      ),
       ),
     );
   }

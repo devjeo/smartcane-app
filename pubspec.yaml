@@ -57,6 +57,7 @@ dependencies:
   another_telephony: ^0.4.0
   phone_state: ^3.0.0
   flutter_volume_controller: ^2.0.2
+  vibration: ^3.2.1
 
 
 dev_dependencies:

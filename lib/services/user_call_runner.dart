@@ -1,11 +1,11 @@
 import 'dart:async';
 
-import 'package:flutter_tts/flutter_tts.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'call_log.dart';
 import 'call_peer.dart';
+import 'speech_service.dart';
 
 /// The cane user's side of the emergency call. Runs INSIDE the always-running
 /// tracking service (the only place Android lets us open the microphone from
@@ -23,8 +23,6 @@ class UserCallRunner {
   static const _maxVideo = Duration(minutes: 10); // plan V5
 
   SupabaseClient get _db => Supabase.instance.client;
-  final FlutterTts _tts = FlutterTts();
-  bool _ttsReady = false;
 
   RealtimeChannel? _channel;
   String? _uid;
@@ -428,14 +426,6 @@ class UserCallRunner {
 
   // ---------- speech ----------
 
-  Future<void> _say(String text) async {
-    try {
-      if (!_ttsReady) {
-        _ttsReady = true;
-        await _tts.setLanguage('en-US');
-        await _tts.setSpeechRate(0.45);
-      }
-      await _tts.speak(text); // not awaited to completion: never delay the call
-    } catch (_) {}
-  }
+  // Not awaited to completion by callers: never delay the call.
+  Future<void> _say(String text) => SpeechService.instance.speak(text);
 }

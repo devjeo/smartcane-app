@@ -2,16 +2,17 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../../services/supabase_service.dart';
+import 'geofence_zone_tools.dart';
 
 class _Colors {
   static const bg = Color(0xFFF8FAFC);
   static const card = Color(0xFFFFFFFF);
   static const textMain = Color(0xFF1E293B);
-  static const textSub = Color(0xFF64748B);
+  static const textSub = Color(0xFF475569);
   static const border = Color(0xFFE2E8F0);
-  static const primary = Color(0xFF007BFF);
-  static const alert = Color(0xFFEF4444);
-  static const success = Color(0xFF22C55E);
+  static const primary = Color(0xFF0062CC);
+  static const alert = Color(0xFFB91C1C);
+  static const success = Color(0xFF157A39);
   static const disabled = Color(0xFFCBD5E1);
 }
 
@@ -137,6 +138,50 @@ class _GeofenceEditorScreenState extends State<GeofenceEditorScreen> {
       _redoStack.clear();
       _hasUnsavedChanges = true;
     });
+  }
+
+  /// The list page is the map-free way to manage zones.
+  Future<void> _openZonesPage() async {
+    final action = await Navigator.of(context).push<ZoneAction>(MaterialPageRoute(
+      builder: (_) => GeofenceZonesPage(
+        deviceId: widget.deviceId,
+        deviceName: _deviceName,
+        zones: _savedZones,
+        center: _initialCenter,
+      ),
+    ));
+    if (action == null || !mounted) return;
+    switch (action.kind) {
+      case 'edit':
+        setState(() => _selectedZoneId = action.zoneId);
+        _handleEdit();
+        _say('Zone opened for editing. Move its points on the map, then press Complete Shape.');
+        break;
+      case 'delete':
+        setState(() => _selectedZoneId = action.zoneId);
+        _handleDelete();
+        _say('Zone deleted. Press Save to keep the change.');
+        break;
+      case 'add':
+        final zone = GeofenceZone(
+          id: DateTime.now().millisecondsSinceEpoch.toString(),
+          type: action.type,
+          coordinates: circlePolygon(action.center!, action.radiusM),
+        );
+        setState(() {
+          _savedZones = [..._savedZones, zone];
+          _hasUnsavedChanges = true;
+        });
+        _mapController?.animateCamera(CameraUpdate.newLatLng(action.center!));
+        _say('Added a ${action.type} zone with a ${action.radiusM.round()} meter radius'
+            '${action.address == null ? '' : ' at ${action.address}'}. Press Save to keep it.');
+        break;
+    }
+  }
+
+  /// A snack bar is announced by screen readers.
+  void _say(String text) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
   }
 
   void _handleZoneTap(String zoneId) {
@@ -318,14 +363,14 @@ class _GeofenceEditorScreenState extends State<GeofenceEditorScreen> {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  _RoundIconButton(icon: Icons.close, onTap: () => Navigator.of(context).pop()),
+                  _RoundIconButton(icon: Icons.close, label: 'Close', onTap: () => Navigator.of(context).pop()),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 8),
                     decoration: BoxDecoration(color: _Colors.card, borderRadius: BorderRadius.circular(20), boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 5)]),
                     child: Text('$_deviceName Zones', style: const TextStyle(fontWeight: FontWeight.bold, color: _Colors.textMain)),
                   ),
-                  SizedBox(
-                    height: 40,
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 40),
                     child: ElevatedButton(
                       onPressed: _hasUnsavedChanges ? _handleSave : null,
                       style: ElevatedButton.styleFrom(
@@ -333,7 +378,7 @@ class _GeofenceEditorScreenState extends State<GeofenceEditorScreen> {
                         padding: const EdgeInsets.symmetric(horizontal: 15),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
                       ),
-                      child: Text('Save', style: TextStyle(color: _hasUnsavedChanges ? Colors.white : const Color(0xFF64748B), fontWeight: FontWeight.bold)),
+                      child: Text('Save', style: TextStyle(color: _hasUnsavedChanges ? Colors.white : const Color(0xFF475569), fontWeight: FontWeight.bold)),
                     ),
                   ),
                 ],
@@ -384,14 +429,18 @@ class _GeofenceEditorScreenState extends State<GeofenceEditorScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    isDrawing
-                        ? 'Drawing $_drawingMode zone (${_activePolygon.length} pts)...'
-                        : isSelected
-                            ? 'Zone Selected. Choose an action.'
-                            : 'Select a mode and tap map to draw, or tap a zone to manage.',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(fontSize: 13, color: _Colors.textSub, fontStyle: FontStyle.italic),
+                  Semantics(
+                    liveRegion: true,
+                    container: true,
+                    child: Text(
+                      isDrawing
+                          ? 'Drawing $_drawingMode zone (${_activePolygon.length} pts)...'
+                          : isSelected
+                              ? 'Zone Selected. Choose an action.'
+                              : 'Select a mode and tap map to draw, or tap a zone to manage.',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontSize: 14, color: _Colors.textSub, fontStyle: FontStyle.italic),
+                    ),
                   ),
                   const SizedBox(height: 15),
                   Container(
@@ -407,10 +456,20 @@ class _GeofenceEditorScreenState extends State<GeofenceEditorScreen> {
                       ],
                     ),
                   ),
-                  const SizedBox(height: 15),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 50,
+                  const SizedBox(height: 10),
+                  // Everything the map does, without the map.
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 48, minWidth: double.infinity),
+                    child: OutlinedButton.icon(
+                      onPressed: isDrawing ? null : _openZonesPage,
+                      icon: const Icon(Icons.list_alt),
+                      label: Text('Zone list and add by address (${_savedZones.length})',
+                          style: const TextStyle(fontSize: 15)),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 50, minWidth: double.infinity),
                     child: ElevatedButton.icon(
                       onPressed: (isDrawing && _activePolygon.length >= 3) ? _handleCompleteShape : null,
                       style: ElevatedButton.styleFrom(
@@ -433,18 +492,25 @@ class _GeofenceEditorScreenState extends State<GeofenceEditorScreen> {
 
 class _RoundIconButton extends StatelessWidget {
   final IconData icon;
+  final String label;
   final VoidCallback onTap;
-  const _RoundIconButton({required this.icon, required this.onTap});
+  const _RoundIconButton({required this.icon, required this.label, required this.onTap});
   @override
   Widget build(BuildContext context) {
-    return InkWell(
+    return Semantics(
+      button: true,
+      label: label,
+      excludeSemantics: true,
       onTap: onTap,
-      borderRadius: BorderRadius.circular(20),
-      child: Container(
-        width: 40,
-        height: 40,
-        decoration: const BoxDecoration(color: _Colors.card, shape: BoxShape.circle, boxShadow: [BoxShadow(color: Colors.black12, blurRadius: 5)]),
-        child: Icon(icon, size: 24, color: _Colors.textMain),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(24),
+        child: Container(
+          width: 48,
+          height: 48,
+          decoration: const BoxDecoration(color: _Colors.card, shape: BoxShape.circle, boxShadow: [BoxShadow(color: Colors.black12, blurRadius: 5)]),
+          child: Icon(icon, size: 24, color: _Colors.textMain),
+        ),
       ),
     );
   }
@@ -460,7 +526,14 @@ class _PaletteButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
+    return Semantics(
+      button: true,
+      selected: active,
+      enabled: onTap != null,
+      label: '$label zone mode',
+      excludeSemantics: true,
+      onTap: onTap,
+      child: InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(10),
       child: Container(
@@ -470,9 +543,10 @@ class _PaletteButton extends StatelessWidget {
           children: [
             Icon(icon, size: 20, color: active ? Colors.white : activeColor),
             const SizedBox(height: 4),
-            Text(label, style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: active ? Colors.white : _Colors.textSub)),
+            Text(label, style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: active ? Colors.white : _Colors.textSub)),
           ],
         ),
+      ),
       ),
     );
   }
@@ -489,16 +563,28 @@ class _ToolButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = enabled ? (color ?? _Colors.textMain) : _Colors.disabled;
-    return SizedBox(
-      width: 60,
-      child: InkWell(
-        onTap: enabled ? onTap : null,
-        child: Column(
-          children: [
-            Icon(icon, size: 22, color: c),
-            const SizedBox(height: 4),
-            Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: c)),
-          ],
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: label,
+      excludeSemantics: true,
+      onTap: enabled ? onTap : null,
+      child: SizedBox(
+        width: 60,
+        child: InkWell(
+          onTap: enabled ? onTap : null,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, size: 22, color: c),
+                const SizedBox(height: 4),
+                Text(label, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: c)),
+              ],
+            ),
+          ),
         ),
       ),
     );

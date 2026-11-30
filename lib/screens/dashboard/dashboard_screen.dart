@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../a11y/semantics_helpers.dart';
 import 'package:ionicons_plus/ionicons_plus.dart';
 import '../../models/device_model.dart';
 import '../../models/route_model.dart';
@@ -256,7 +257,11 @@ class _DashboardScreenState extends State<DashboardScreen>
             ? 'SOS from ${sosDevices.first.userName}'
             : 'SOS from ${sosDevices.length} canes')
         : '$totalAlerts new ${totalAlerts == 1 ? 'alert' : 'alerts'}';
-    return GestureDetector(
+    return SpeakGroup(
+      label: sos ? 'Emergency. $text' : text,
+      hint: 'Opens the alert log',
+      onTap: () => MainTabController.instance.showLogsFiltered(),
+      child: GestureDetector(
       onTap: () => MainTabController.instance.showLogsFiltered(),
       child: Container(
         margin: const EdgeInsets.only(bottom: 15),
@@ -282,6 +287,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                 size: 18, color: sos ? Colors.white : AppColors.alert),
           ],
         ),
+      ),
       ),
     );
   }
@@ -310,9 +316,8 @@ class _DashboardScreenState extends State<DashboardScreen>
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 14, color: AppColors.textSub)),
           const SizedBox(height: 24),
-          SizedBox(
-            width: double.infinity,
-            height: 54,
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 54, minWidth: double.infinity),
             child: ElevatedButton.icon(
               onPressed: _addCane,
               icon: const Icon(Ionicons.add, color: Colors.white),
@@ -381,7 +386,10 @@ class _DashboardScreenState extends State<DashboardScreen>
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Expanded(
-                    child: Column(
+                    child: SpeakGroup(
+                      header: true,
+                      label: 'Home. ${subtitle.replaceAll(' · ', ', ')}',
+                      child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const Text('Home',
@@ -394,8 +402,13 @@ class _DashboardScreenState extends State<DashboardScreen>
                                 fontSize: 14, color: AppColors.textSub)),
                       ],
                     ),
+                    ),
                   ),
-                  Material(
+                  SpeakButton(
+                    label: 'Add a cane',
+                    hint: 'Pair a new cane or join one with a share code',
+                    onTap: _addCane,
+                    child: Material(
                     color: AppColors.primary,
                     borderRadius: BorderRadius.circular(14),
                     child: InkWell(
@@ -406,6 +419,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                         height: 46,
                         child: Icon(Ionicons.add, size: 26, color: Colors.white),
                       ),
+                    ),
                     ),
                   ),
                 ],

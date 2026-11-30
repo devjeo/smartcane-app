@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
+import '../../a11y/semantics_helpers.dart';
 
 class _Colors {
   static const bg = Color(0xFFF8FAFC);
   static const card = Color(0xFFFFFFFF);
   static const textMain = Color(0xFF1E293B);
-  static const textSub = Color(0xFF64748B);
+  static const textSub = Color(0xFF475569);
   static const border = Color(0xFFE2E8F0);
-  static const primary = Color(0xFF007BFF);
+  static const primary = Color(0xFF0062CC);
 }
 
 class TeamMember {
@@ -39,9 +40,11 @@ class AboutScreen extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   _BackButton(onTap: () => Navigator.of(context).pop()),
-                  const Text(
-                    'About',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: _Colors.textMain),
+                  A11yHeading(
+                    child: const Text(
+                      'About',
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: _Colors.textMain),
+                    ),
                   ),
                   const SizedBox(width: 40),
                 ],
@@ -137,7 +140,7 @@ class AboutScreen extends StatelessWidget {
                       const SizedBox(height: 4),
                       const Text(
                         'System Analysis and Design Project • 2026',
-                        style: TextStyle(fontSize: 13, color: _Colors.textSub),
+                        style: TextStyle(fontSize: 14, color: _Colors.textSub),
                       ),
                     ],
                   ),
@@ -163,7 +166,10 @@ class _BackButton extends StatelessWidget {
   const _BackButton({required this.onTap});
   @override
   Widget build(BuildContext context) {
-    return InkWell(
+    return SpeakButton(
+      label: 'Back',
+      onTap: onTap,
+      child: InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(20),
       child: Container(
@@ -176,6 +182,7 @@ class _BackButton extends StatelessWidget {
         ),
         child: const Icon(Icons.arrow_back, size: 24, color: _Colors.textMain),
       ),
+      ),
     );
   }
 }
@@ -187,13 +194,15 @@ class _SectionTitle extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10, left: 5),
-      child: Text(
-        title.toUpperCase(),
-        style: const TextStyle(
-          fontSize: 13,
-          fontWeight: FontWeight.bold,
-          color: _Colors.textSub,
-          letterSpacing: 0.5,
+      child: A11yHeading(
+        child: Text(
+          title.toUpperCase(),
+          style: const TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.bold,
+            color: _Colors.textSub,
+            letterSpacing: 0.5,
+          ),
         ),
       ),
     );
@@ -205,7 +214,9 @@ class _TeamRow extends StatelessWidget {
   const _TeamRow({required this.member});
   @override
   Widget build(BuildContext context) {
-    return Row(
+    return SpeakGroup(
+      label: '${member.name}, ${member.role}',
+      child: Row(
       children: [
         Container(
           width: 44,
@@ -219,10 +230,10 @@ class _TeamRow extends StatelessWidget {
           children: [
             Text(member.name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: _Colors.textMain)),
             const SizedBox(height: 2),
-            Text(member.role, style: const TextStyle(fontSize: 13, color: _Colors.textSub)),
+            Text(member.role, style: const TextStyle(fontSize: 14, color: _Colors.textSub)),
           ],
         ),
       ],
-    );
+    ));
   }
 }

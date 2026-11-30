@@ -17,6 +17,8 @@ class SupabaseService {
   // RN version, this ships inside the app bundle — consider proxying this
   // through a Supabase Edge Function so the key isn't exposed to end users.
   static const _googleApiKey = 'AIzaSyCB-2TjrRCG8954qyGBDp_DjrFJh1hKkw4';
+  /// Same key, for the other place-name lookups (see LocationDescriber).
+  static String get googleApiKey => _googleApiKey;
 
   User? get currentUser => _client.auth.currentUser;
 

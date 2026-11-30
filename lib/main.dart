@@ -20,7 +20,7 @@ import 'screens/device_settings/device_settings_screen.dart';
 import 'screens/geofence_editor/geofence_editor_screen.dart';
 import 'screens/routes/routes_screen.dart';
 import 'screens/placeholder_screen.dart';
-import 'theme/app_colors.dart';
+import 'theme/app_theme.dart';
 import 'services/background_location_service.dart';
 import 'services/call_ring_service.dart';
 import 'services/session_guard.dart';
@@ -35,6 +35,7 @@ Future<void> main() async {
     publishableKey: const String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY', defaultValue: 'sb_publishable_BS85pEN8ysMODHWLRwqGwQ_uRimdY6P'),
   );
 
+  await DisplaySettings.load();
   await initializeBackgroundService();
   print('=== BACKGROUND TRACKING: Service Initialized ===');
 
@@ -60,16 +61,29 @@ class SmartCaneApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Rebuilds when the user flips "High contrast" in Account.
+    return ValueListenableBuilder<bool>(
+      valueListenable: DisplaySettings.highContrast,
+      builder: (context, manualHc, _) => _app(manualHc),
+    );
+  }
+
+  Widget _app(bool manualHc) {
     return MaterialApp(
       title: 'SmartCaneApp',
       navigatorKey: appNavigatorKey,
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        scaffoldBackgroundColor: AppColors.bg,
-        colorScheme: ColorScheme.fromSeed(seedColor: AppColors.primary),
-        fontFamily: 'Roboto',
-        useMaterial3: true,
-      ),
+      theme: manualHc ? AppTheme.highContrast() : AppTheme.standard(),
+      // The phone's own high-contrast setting also switches to this theme.
+      highContrastTheme: AppTheme.highContrast(),
+      builder: (context, child) {
+        final mq = MediaQuery.of(context);
+        // High contrast also means bold text.
+        return MediaQuery(
+          data: DisplaySettings.effective(context) ? mq.copyWith(boldText: true) : mq,
+          child: child ?? const SizedBox.shrink(),
+        );
+      },
       initialRoute: '/',
       routes: {
         '/': (context) => const MainTabScreen(),

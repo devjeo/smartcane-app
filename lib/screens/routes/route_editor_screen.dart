@@ -7,6 +7,7 @@ import '../../services/route_service.dart';
 import '../../services/turn_builder.dart';
 import '../../theme/app_colors.dart';
 import 'place_search_sheet.dart';
+import 'route_point_list.dart';
 import 'route_widgets.dart';
 
 LatLng _ll(GeoPoint p) => LatLng(p.lat, p.lng);
@@ -68,6 +69,10 @@ class _RouteEditorScreenState extends State<RouteEditorScreen> {
   final List<List<GeoPoint>> _redo = [];
   BuiltRoute? _built;
   String? _buildNote;
+
+  // Working without the map (screen reader / low vision).
+  bool _mapHidden = false;
+  double _nudgeM = 10;
 
   bool _loadingExisting = false;
   bool _planning = false;
@@ -348,6 +353,196 @@ class _RouteEditorScreenState extends State<RouteEditorScreen> {
   }
 
   // ---------------------------------------------------------------------
+  // List mode: everything the map does, without the map
+  // ---------------------------------------------------------------------
+
+  /// A snack bar is announced by screen readers.
+  void _say(String text) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  bool get _hasCanePosition => _fresh != null || widget.lat != null;
+  GeoPoint get _canePosition => _fresh ?? _center;
+
+  /// Replaces the hand-drawn points with [next] when none of them, and none
+  /// of the lines between them, touch a danger zone.
+  bool _applyTaps(List<GeoPoint> next, String message) {
+    if (next.any(_zones.contains)) {
+      showRouteAlert(context, 'Danger zone', RouteService.dangerPinMessage);
+      return false;
+    }
+    if (next.length >= 2 && _zones.pathHits(next)) {
+      showRouteAlert(context, 'Danger zone', RouteService.dangerRouteMessage);
+      return false;
+    }
+    setState(() {
+      _pushUndo();
+      _taps = next;
+      _recomputeBuilt();
+      _hasChanges = true;
+    });
+    _say(message);
+    return true;
+  }
+
+  Future<void> _addTapBySearch() async {
+    final res = await showPlaceSearchSheet(
+      context,
+      deviceId: widget.deviceId,
+      title: 'Search for a point on the path',
+      bias: _taps.isNotEmpty ? _taps.last : _center,
+    );
+    if (res == null || !mounted) return;
+    final next = [..._taps, res.point];
+    if (_applyTaps(next, 'Point ${next.length} added: ${res.address}.')) {
+      _map?.animateCamera(CameraUpdate.newLatLngZoom(_ll(res.point), 17));
+    }
+  }
+
+  void _addTapAtCane() {
+    final next = [..._taps, _canePosition];
+    _applyTaps(next, 'Point ${next.length} added at the cane\'s position.');
+  }
+
+  void _moveTap(int i, int delta) {
+    final j = i + delta;
+    if (j < 0 || j >= _taps.length) return;
+    final next = List<GeoPoint>.of(_taps);
+    final t = next[i];
+    next[i] = next[j];
+    next[j] = t;
+    _applyTaps(next, 'Point moved to position ${j + 1} of ${next.length}.');
+  }
+
+  void _deleteTap(int i) {
+    final next = List<GeoPoint>.of(_taps)..removeAt(i);
+    _applyTaps(next, 'Point ${i + 1} deleted. ${next.length} points left.');
+  }
+
+  void _nudgeTap(int i, String dir) {
+    final next = List<GeoPoint>.of(_taps);
+    next[i] = nudgePoint(next[i], dir, _nudgeM);
+    _applyTaps(next, 'Point ${i + 1} moved ${_nudgeM.round()} meters ${nudgeWords(dir)}.');
+  }
+
+  // Google mode "pass through" points
+  Future<void> _addViaBySearch() async {
+    if (_via.length >= _maxVia) {
+      _say('You can add up to $_maxVia pass-through points.');
+      return;
+    }
+    final res = await showPlaceSearchSheet(
+      context,
+      deviceId: widget.deviceId,
+      title: 'Search for a point to pass through',
+      bias: _start ?? _center,
+    );
+    if (res == null || !mounted) return;
+    _addVia(res.point, res.address);
+  }
+
+  void _addVia(GeoPoint p, String what) {
+    if (_via.length >= _maxVia) return;
+    if (_zones.contains(p)) {
+      showRouteAlert(context, 'Danger zone', RouteService.dangerPinMessage);
+      return;
+    }
+    setState(() {
+      _via.add(p);
+      _invalidatePlans();
+      _hasChanges = true;
+    });
+    _say('Pass-through point ${_via.length} added: $what. Press Update walking route.');
+  }
+
+  void _moveVia(int i, int delta) {
+    final j = i + delta;
+    if (j < 0 || j >= _via.length) return;
+    setState(() {
+      final t = _via[i];
+      _via[i] = _via[j];
+      _via[j] = t;
+      _invalidatePlans();
+      _hasChanges = true;
+    });
+    _say('Pass-through point moved to position ${j + 1}. Press Update walking route.');
+  }
+
+  void _deleteVia(int i) {
+    setState(() {
+      _via.removeAt(i);
+      _invalidatePlans();
+      _hasChanges = true;
+    });
+    _say('Pass-through point ${i + 1} deleted.');
+  }
+
+  void _nudgeVia(int i, String dir) {
+    final p = nudgePoint(_via[i], dir, _nudgeM);
+    if (_zones.contains(p)) {
+      showRouteAlert(context, 'Danger zone', RouteService.dangerPinMessage);
+      return;
+    }
+    setState(() {
+      _via[i] = p;
+      _invalidatePlans();
+      _hasChanges = true;
+    });
+    _say('Pass-through point ${i + 1} moved ${_nudgeM.round()} meters ${nudgeWords(dir)}.');
+  }
+
+  Widget _nudgeSetting() => Padding(
+        padding: const EdgeInsets.only(top: 4, bottom: 4),
+        child: Row(
+          children: [
+            const Text('Nudge size', style: TextStyle(fontSize: 14, color: AppColors.textSub)),
+            const SizedBox(width: 10),
+            Expanded(
+              child: SegmentedButton<double>(
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(value: 5, label: Text('5 m')),
+                  ButtonSegment(value: 10, label: Text('10 m')),
+                  ButtonSegment(value: 25, label: Text('25 m')),
+                  ButtonSegment(value: 50, label: Text('50 m')),
+                ],
+                selected: {_nudgeM},
+                onSelectionChanged: (s) => setState(() => _nudgeM = s.first),
+              ),
+            ),
+          ],
+        ),
+      );
+
+  Widget _addButtons({required VoidCallback onSearch, required VoidCallback? onCane}) => Row(
+        children: [
+          Expanded(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: OutlinedButton.icon(
+                onPressed: onSearch,
+                icon: const Icon(Icons.search, size: 18),
+                label: const Text('Add by address'),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: OutlinedButton.icon(
+                onPressed: onCane,
+                icon: const Icon(Icons.my_location, size: 18),
+                label: const Text('Add cane position'),
+              ),
+            ),
+          ),
+        ],
+      );
+
+  // ---------------------------------------------------------------------
   // Saving
   // ---------------------------------------------------------------------
 
@@ -368,12 +563,15 @@ class _RouteEditorScreenState extends State<RouteEditorScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Name this route'),
-        content: TextField(
-          controller: c,
-          autofocus: true,
-          maxLength: 80,
-          textCapitalization: TextCapitalization.sentences,
-          decoration: const InputDecoration(hintText: 'For example: Home to the market'),
+        content: Semantics(
+          label: 'Route name',
+          child: TextField(
+            controller: c,
+            autofocus: true,
+            maxLength: 80,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(hintText: 'For example: Home to the market'),
+          ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
@@ -585,7 +783,7 @@ class _RouteEditorScreenState extends State<RouteEditorScreen> {
         out.add(Polyline(
           polylineId: PolylineId('plan-$i'),
           points: _plans[i].path.map(_ll).toList(),
-          color: selected ? AppColors.primary : const Color(0xFF94A3B8),
+          color: selected ? AppColors.primary : const Color(0xFF475569),
           width: selected ? 7 : 5,
           zIndex: selected ? 2 : 1,
           consumeTapEvents: true,
@@ -617,6 +815,18 @@ class _RouteEditorScreenState extends State<RouteEditorScreen> {
       child: Scaffold(
         body: Stack(
           children: [
+            if (_mapHidden)
+              Container(
+                color: AppColors.bg,
+                alignment: Alignment.center,
+                child: const Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Text('The map is hidden. Use the lists and buttons below to build the route.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 15, color: AppColors.textSub)),
+                ),
+              )
+            else
             GoogleMap(
               initialCameraPosition: CameraPosition(target: _ll(_center), zoom: 16),
               onMapCreated: (c) {
@@ -651,7 +861,7 @@ class _RouteEditorScreenState extends State<RouteEditorScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        _RoundIconButton(icon: Icons.close, onTap: _confirmClose),
+                        _RoundIconButton(icon: Icons.close, label: 'Close editor', onTap: _confirmClose),
                         Flexible(
                           child: Container(
                             margin: const EdgeInsets.symmetric(horizontal: 8),
@@ -669,8 +879,8 @@ class _RouteEditorScreenState extends State<RouteEditorScreen> {
                             ),
                           ),
                         ),
-                        SizedBox(
-                          height: 40,
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 40),
                           child: ElevatedButton(
                             onPressed: _canSave ? _save : null,
                             style: ElevatedButton.styleFrom(
@@ -698,6 +908,21 @@ class _RouteEditorScreenState extends State<RouteEditorScreen> {
                       mode: _mode,
                       onChanged: (m) => setState(() => _mode = m),
                     ),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton.icon(
+                        style: TextButton.styleFrom(
+                          backgroundColor: AppColors.card,
+                          minimumSize: const Size(48, 48),
+                        ),
+                        onPressed: () => setState(() {
+                          _mapHidden = !_mapHidden;
+                          if (_mapHidden) _map = null;
+                        }),
+                        icon: Icon(_mapHidden ? Icons.map_outlined : Icons.visibility_off, size: 18),
+                        label: Text(_mapHidden ? 'Show map' : 'Hide map'),
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -720,7 +945,8 @@ class _RouteEditorScreenState extends State<RouteEditorScreen> {
   Widget _panel({required List<Widget> children}) {
     return Container(
       width: double.infinity,
-      constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.5),
+      constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(context).size.height * (_mapHidden ? 0.75 : 0.5)),
       padding: EdgeInsets.fromLTRB(20, 18, 20, MediaQuery.of(context).padding.bottom + 14),
       decoration: const BoxDecoration(
         color: AppColors.card,
@@ -800,10 +1026,30 @@ class _RouteEditorScreenState extends State<RouteEditorScreen> {
         ),
       ),
       const SizedBox(height: 8),
-      Text(hint,
-          textAlign: TextAlign.center,
-          style: const TextStyle(
-              fontSize: 12, color: AppColors.textSub, fontStyle: FontStyle.italic)),
+      _addButtons(
+        onSearch: _addViaBySearch,
+        onCane: (_hasCanePosition && _via.length < _maxVia)
+            ? () => _addVia(_canePosition, 'the cane\'s position')
+            : null,
+      ),
+      if (_via.isNotEmpty) ...[
+        const SizedBox(height: 8),
+        _nudgeSetting(),
+        RoutePointList(
+          noun: 'Pass-through point',
+          points: _via,
+          nudgeM: _nudgeM,
+          onMove: _moveVia,
+          onDelete: _deleteVia,
+          onNudge: _nudgeVia,
+        ),
+      ],
+      const SizedBox(height: 8),
+      if (!_mapHidden)
+        Text(hint,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+                fontSize: 14, color: AppColors.textSub, fontStyle: FontStyle.italic)),
       const SizedBox(height: 12),
       if (plan != null) ...[
         _SummaryRow(
@@ -827,13 +1073,12 @@ class _RouteEditorScreenState extends State<RouteEditorScreen> {
         if (plan.warnings.isNotEmpty) ...[
           const SizedBox(height: 8),
           Text(plan.warnings.first,
-              style: const TextStyle(fontSize: 12, color: AppColors.warning)),
+              style: const TextStyle(fontSize: 14, color: AppColors.warning)),
         ],
         const SizedBox(height: 12),
       ],
-      SizedBox(
-        width: double.infinity,
-        height: 48,
+      ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 48, minWidth: double.infinity),
         child: OutlinedButton.icon(
           onPressed: canFind ? _findRoute : null,
           style: OutlinedButton.styleFrom(
@@ -854,19 +1099,47 @@ class _RouteEditorScreenState extends State<RouteEditorScreen> {
   Widget _drawnPanel() {
     final b = _built;
     return _panel(children: [
-      Text(
-        _taps.isEmpty
-            ? 'Tap along the path the walker should follow. Drag a pin to adjust it.'
-            : _taps.length == 1
-                ? 'Keep tapping to add more points. At least two are needed.'
-                : '${_taps.length} points. Keep tapping to extend the path.',
-        textAlign: TextAlign.center,
-        style: const TextStyle(
-            fontSize: 13, color: AppColors.textSub, fontStyle: FontStyle.italic),
+      Semantics(
+        liveRegion: true,
+        container: true,
+        child: Text(
+          _taps.isEmpty
+              ? (_mapHidden
+                  ? 'Add the points of the path, in order, by address.'
+                  : 'Tap along the path the walker should follow, or add points by address. '
+                      'Drag a pin to adjust it, or use the list below.')
+              : _taps.length == 1
+                  ? 'Keep adding points. At least two are needed.'
+                  : '${_taps.length} points. Keep adding to extend the path.',
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+              fontSize: 14, color: AppColors.textSub, fontStyle: FontStyle.italic),
+        ),
       ),
       if (_buildNote != null) ...[
         const SizedBox(height: 8),
-        Text(_buildNote!, style: const TextStyle(fontSize: 13, color: AppColors.alert)),
+        Semantics(
+          liveRegion: true,
+          container: true,
+          child: Text(_buildNote!, style: const TextStyle(fontSize: 14, color: AppColors.alert)),
+        ),
+      ],
+      const SizedBox(height: 10),
+      _addButtons(
+        onSearch: _addTapBySearch,
+        onCane: _hasCanePosition ? _addTapAtCane : null,
+      ),
+      if (_taps.isNotEmpty) ...[
+        const SizedBox(height: 8),
+        _nudgeSetting(),
+        RoutePointList(
+          noun: 'Point',
+          points: _taps,
+          nudgeM: _nudgeM,
+          onMove: _moveTap,
+          onDelete: _deleteTap,
+          onNudge: _nudgeTap,
+        ),
       ],
       const SizedBox(height: 12),
       Container(
@@ -904,23 +1177,30 @@ class _RouteEditorScreenState extends State<RouteEditorScreen> {
 
 class _RoundIconButton extends StatelessWidget {
   final IconData icon;
+  final String label;
   final VoidCallback onTap;
-  const _RoundIconButton({required this.icon, required this.onTap});
+  const _RoundIconButton({required this.icon, required this.label, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
+    return Semantics(
+      button: true,
+      label: label,
+      excludeSemantics: true,
       onTap: onTap,
-      borderRadius: BorderRadius.circular(20),
+      child: InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(24),
       child: Container(
-        width: 40,
-        height: 40,
+        width: 48,
+        height: 48,
         decoration: const BoxDecoration(
           color: AppColors.card,
           shape: BoxShape.circle,
           boxShadow: [BoxShadow(color: Colors.black12, blurRadius: 5)],
         ),
         child: Icon(icon, size: 24, color: AppColors.textMain),
+      ),
       ),
     );
   }
@@ -936,11 +1216,17 @@ class _ModeToggle extends StatelessWidget {
     Widget seg(String value, IconData icon, String label) {
       final active = mode == value;
       return Expanded(
-        child: InkWell(
+        child: Semantics(
+          button: true,
+          selected: active,
+          label: label,
+          excludeSemantics: true,
+          onTap: () => onChanged(value),
+          child: InkWell(
           onTap: () => onChanged(value),
           borderRadius: BorderRadius.circular(18),
           child: Container(
-            padding: const EdgeInsets.symmetric(vertical: 9),
+            padding: const EdgeInsets.symmetric(vertical: 14),
             decoration: BoxDecoration(
               color: active ? AppColors.primary : Colors.transparent,
               borderRadius: BorderRadius.circular(18),
@@ -952,12 +1238,13 @@ class _ModeToggle extends StatelessWidget {
                 const SizedBox(width: 6),
                 Text(label,
                     style: TextStyle(
-                        fontSize: 13,
+                        fontSize: 14,
                         fontWeight: FontWeight.bold,
                         color: active ? Colors.white : AppColors.textSub)),
               ],
             ),
           ),
+        ),
         ),
       );
     }
@@ -1005,11 +1292,16 @@ class _PointRow extends StatelessWidget {
       child: Row(
         children: [
           Expanded(
-            child: InkWell(
+            child: Semantics(
+              button: true,
+              label: label == null ? '$hint. Not set. Double tap to search.' : '$hint: $label. Double tap to change.',
+              excludeSemantics: true,
+              onTap: onSearch,
+              child: InkWell(
               onTap: onSearch,
               borderRadius: BorderRadius.circular(14),
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
                 child: Row(
                   children: [
                     Container(
@@ -1034,9 +1326,10 @@ class _PointRow extends StatelessWidget {
                 ),
               ),
             ),
+            ),
           ),
           IconButton(
-            tooltip: 'Choose on the map',
+            tooltip: 'Choose $hint on the map',
             icon: Icon(Icons.pin_drop,
                 color: mapSelected ? AppColors.primary : AppColors.textSub),
             onPressed: onMapPin,
@@ -1084,16 +1377,28 @@ class _ToolButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = enabled ? (color ?? AppColors.textMain) : const Color(0xFFCBD5E1);
-    return SizedBox(
-      width: 70,
-      child: InkWell(
-        onTap: enabled ? onTap : null,
-        child: Column(
-          children: [
-            Icon(icon, size: 22, color: c),
-            const SizedBox(height: 4),
-            Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: c)),
-          ],
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: label,
+      excludeSemantics: true,
+      onTap: enabled ? onTap : null,
+      child: SizedBox(
+        width: 70,
+        child: InkWell(
+          onTap: enabled ? onTap : null,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, size: 22, color: c),
+                const SizedBox(height: 4),
+                Text(label, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: c)),
+              ],
+            ),
+          ),
         ),
       ),
     );

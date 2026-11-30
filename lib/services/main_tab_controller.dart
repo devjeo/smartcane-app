@@ -43,6 +43,9 @@ class MainTabController {
     _applyLogsFilter?.call(device: device, category: category);
   }
 
+  /// Switches to [tab]. Returns false when this account has no such tab.
+  bool showTab(AppTab tab) => _setTab?.call(tab) == true;
+
   /// Opens the Logs tab with this log already expanded (tapping a push).
   /// No-op if there is no Logs tab.
   void showLog(String logId) {

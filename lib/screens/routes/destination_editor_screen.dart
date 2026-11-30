@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../a11y/semantics_helpers.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../../models/geo_point.dart';
 import '../../services/danger_zones.dart';
@@ -212,7 +213,13 @@ class _DestinationEditorScreenState extends State<DestinationEditorScreen> {
                     padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
                     child: Column(
                       children: [
-                        InkWell(
+                        A11yButton(
+                          label: d == null
+                              ? 'Search for the destination'
+                              : 'Destination: ${_destLabel.isNotEmpty ? _destLabel : 'a point chosen on the map'}',
+                          hint: d == null ? 'Opens place search' : 'Double tap to search for a different place',
+                          onTap: _search,
+                          child: InkWell(
                           onTap: _search,
                           borderRadius: BorderRadius.circular(14),
                           child: Container(
@@ -246,13 +253,14 @@ class _DestinationEditorScreenState extends State<DestinationEditorScreen> {
                             ),
                           ),
                         ),
+                        ),
                         const SizedBox(height: 4),
                         const Align(
                           alignment: Alignment.centerLeft,
                           child: Padding(
                             padding: EdgeInsets.only(left: 4, top: 4),
                             child: Text('Or tap the map to place the destination.',
-                                style: TextStyle(fontSize: 12, color: AppColors.textSub)),
+                                style: TextStyle(fontSize: 14, color: AppColors.textSub)),
                           ),
                         ),
                       ],
@@ -326,11 +334,11 @@ class _DestinationEditorScreenState extends State<DestinationEditorScreen> {
                           const SizedBox(height: 6),
                           const Text(
                             'The walking route is planned from wherever the cane user is when they start the walk.',
-                            style: TextStyle(fontSize: 12, color: AppColors.textSub, height: 1.4),
+                            style: TextStyle(fontSize: 14, color: AppColors.textSub, height: 1.4),
                           ),
                           const SizedBox(height: 10),
-                          SizedBox(
-                            height: 52,
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(minHeight: 52),
                             child: ElevatedButton(
                               onPressed: _canSave ? _save : null,
                               style: ElevatedButton.styleFrom(

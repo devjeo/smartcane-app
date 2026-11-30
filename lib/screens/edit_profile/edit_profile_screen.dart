@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import '../../a11y/semantics_helpers.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../services/background_location_service.dart'
     show stopBackgroundTracking;
@@ -9,11 +10,11 @@ class _Colors {
   static const bg = Color(0xFFF8FAFC);
   static const card = Color(0xFFFFFFFF);
   static const textMain = Color(0xFF1E293B);
-  static const textSub = Color(0xFF64748B);
+  static const textSub = Color(0xFF475569);
   static const border = Color(0xFFE2E8F0);
-  static const primary = Color(0xFF007BFF);
-  static const alert = Color(0xFFEF4444);
-  static const success = Color(0xFF22C55E);
+  static const primary = Color(0xFF0062CC);
+  static const alert = Color(0xFFB91C1C);
+  static const success = Color(0xFF157A39);
   static const disabled = Color(0xFFCBD5E1);
 }
 
@@ -171,7 +172,9 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       body: SafeArea(
         child: Stack(
           children: [
-            Column(
+            // While the delete question is open, TalkBack must not reach the
+            // page behind it.
+            ExcludeSemantics(excluding: _isDeleteModalVisible, child: Column(
               children: [
                 // Header
                 Padding(
@@ -180,9 +183,9 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       _CircleIconButton(icon: Icons.arrow_back, onTap: () => Navigator.of(context).pop()),
-                      const Text('Edit Profile', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: _Colors.textMain)),
-                      SizedBox(
-                        height: 36,
+                      A11yHeading(child: const Text('Edit Profile', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: _Colors.textMain))),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 36),
                         child: ElevatedButton(
                           onPressed: (_hasChanges && !_isLoading) ? _handleSave : null,
                           style: ElevatedButton.styleFrom(
@@ -192,7 +195,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                           ),
                           child: Text(
                             _isLoading ? 'Saving...' : 'Save',
-                            style: TextStyle(color: _hasChanges ? Colors.white : const Color(0xFF64748B), fontWeight: FontWeight.bold, fontSize: 14),
+                            style: TextStyle(color: _hasChanges ? Colors.white : const Color(0xFF475569), fontWeight: FontWeight.bold, fontSize: 14),
                           ),
                         ),
                       ),
@@ -204,7 +207,11 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                     padding: const EdgeInsets.fromLTRB(20, 10, 20, 40),
                     children: [
                       Center(
-                        child: GestureDetector(
+                        child: A11yButton(
+                          label: 'Change profile photo',
+                          hint: 'Choose a picture from your phone',
+                          onTap: _handlePickImage,
+                          child: GestureDetector(
                           onTap: _handlePickImage,
                           child: Stack(
                             children: [
@@ -233,6 +240,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                               ),
                             ],
                           ),
+                        ),
                         ),
                       ),
                       const SizedBox(height: 20),
@@ -298,7 +306,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                   ),
                 ),
               ],
-            ),
+            )),
             if (_isDeleteModalVisible)
               _ConfirmDeleteModal(
                 onCancel: () => setState(() => _isDeleteModalVisible = false),
@@ -318,8 +326,10 @@ class _SectionTitle extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10, left: 5),
-      child: Text(title.toUpperCase(),
-          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: _Colors.textSub, letterSpacing: 0.5)),
+      child: A11yHeading(
+        child: Text(title.toUpperCase(),
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: _Colors.textSub, letterSpacing: 0.5)),
+      ),
     );
   }
 }
@@ -368,9 +378,13 @@ class _FieldRow extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: const TextStyle(fontSize: 12, color: _Colors.textSub)),
+          // The visible label is silent: the field says its own name.
+          ExcludeSemantics(child: Text(label, style: const TextStyle(fontSize: 14, color: _Colors.textSub))),
           const SizedBox(height: 5),
-          TextField(
+          Semantics(
+            label: label,
+            hint: enabled ? null : 'Not editable',
+            child: TextField(
             controller: controller,
             keyboardType: keyboardType,
             enabled: enabled,
@@ -382,7 +396,7 @@ class _FieldRow extends StatelessWidget {
               isDense: true,
               contentPadding: EdgeInsets.zero,
             ),
-          ),
+          )),
         ],
       ),
     );
@@ -398,7 +412,10 @@ class _ActionRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
+    return A11yButton(
+      label: label,
+      onTap: onTap,
+      child: InkWell(
       onTap: onTap,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 16),
@@ -414,6 +431,7 @@ class _ActionRow extends StatelessWidget {
           ],
         ),
       ),
+      ),
     );
   }
 }
@@ -421,10 +439,14 @@ class _ActionRow extends StatelessWidget {
 class _CircleIconButton extends StatelessWidget {
   final IconData icon;
   final VoidCallback onTap;
-  const _CircleIconButton({required this.icon, required this.onTap});
+  final String label;
+  const _CircleIconButton({required this.icon, required this.onTap, this.label = 'Back'});
   @override
   Widget build(BuildContext context) {
-    return InkWell(
+    return SpeakButton(
+      label: label,
+      onTap: onTap,
+      child: InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(20),
       child: Container(
@@ -432,6 +454,7 @@ class _CircleIconButton extends StatelessWidget {
         height: 40,
         decoration: BoxDecoration(color: _Colors.card, shape: BoxShape.circle, border: Border.all(color: _Colors.border)),
         child: Icon(icon, size: 24, color: _Colors.textMain),
+      ),
       ),
     );
   }
@@ -444,7 +467,12 @@ class _ConfirmDeleteModal extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return Semantics(
+      scopesRoute: true,
+      namesRoute: true,
+      explicitChildNodes: true,
+      label: 'Delete everything?',
+      child: Container(
       color: const Color(0x990F172A),
       alignment: Alignment.center,
       padding: const EdgeInsets.all(20),
@@ -478,8 +506,8 @@ class _ConfirmDeleteModal extends StatelessWidget {
             Row(
               children: [
                 Expanded(
-                  child: SizedBox(
-                    height: 50,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 50),
                     child: ElevatedButton(
                       onPressed: onCancel,
                       style: ElevatedButton.styleFrom(backgroundColor: _Colors.alert, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
@@ -489,8 +517,8 @@ class _ConfirmDeleteModal extends StatelessWidget {
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: SizedBox(
-                    height: 50,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 50),
                     child: ElevatedButton(
                       onPressed: onConfirm,
                       style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFF1F5F9), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
@@ -503,6 +531,6 @@ class _ConfirmDeleteModal extends StatelessWidget {
           ],
         ),
       ),
-    );
+    ));
   }
 }

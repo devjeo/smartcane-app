@@ -1,6 +1,8 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
+import '../../a11y/semantics_helpers.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:flutter_callkit_incoming/flutter_callkit_incoming.dart';
@@ -48,6 +50,11 @@ class _CallScreenState extends State<CallScreen> {
   _Video _video = _Video.off;
   String _videoReason = '';
   bool _controls = true; // on-screen buttons visible (tap the picture to toggle)
+  // TalkBack / Switch Access on: the buttons must never fade away. Faded-out
+  // widgets also leave the accessibility tree, which used to make End call
+  // unreachable five seconds into a live video.
+  bool _screenReader = false;
+  bool get _controlsShown => _controls || _screenReader;
   bool _cover = true; // true = picture fills the screen, false = whole picture
   bool _frontCam = false; // which camera the user's phone is sending
   bool _switching = false;
@@ -59,6 +66,12 @@ class _CallScreenState extends State<CallScreen> {
 
   bool get _finished => const {'ended', 'missed', 'declined', 'failed'}.contains(_dbStatus);
   bool get _connected => _peerState == PeerState.connected;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _screenReader = MediaQuery.of(context).accessibleNavigation;
+  }
 
   @override
   void initState() {
@@ -241,7 +254,7 @@ class _CallScreenState extends State<CallScreen> {
     _hideTimer?.cancel();
     if (!_controls && mounted) setState(() => _controls = true);
     _hideTimer = Timer(const Duration(seconds: 5), () {
-      if (mounted && _video == _Video.live) setState(() => _controls = false);
+      if (mounted && _video == _Video.live && !_screenReader) setState(() => _controls = false);
     });
   }
 
@@ -384,16 +397,22 @@ class _CallScreenState extends State<CallScreen> {
     required IconData icon,
     required String label,
     required VoidCallback? onTap,
-    Color bg = const Color(0x66FFFFFF),
+    // Solid dark with a white ring: readable over any video (was 40% white).
+    Color bg = const Color(0xFF1F2937),
   }) {
-    return Opacity(
+    // The icon and its caption are ONE button for the screen reader.
+    return A11yButton(
+      label: label,
+      enabled: onTap != null,
+      onTap: onTap,
+      child: Opacity(
       opacity: onTap == null ? 0.5 : 1,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Material(
             color: bg,
-            shape: const CircleBorder(),
+            shape: const CircleBorder(side: BorderSide(color: Colors.white, width: 2)),
             child: InkWell(
               customBorder: const CircleBorder(),
               onTap: onTap,
@@ -405,8 +424,16 @@ class _CallScreenState extends State<CallScreen> {
             ),
           ),
           const SizedBox(height: 6),
-          Text(label, style: const TextStyle(color: Colors.white, fontSize: 12)),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            decoration: BoxDecoration(
+              color: const Color(0xCC000000),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(label, style: const TextStyle(color: Colors.white, fontSize: 14)),
+          ),
         ],
+      ),
       ),
     );
   }
@@ -431,17 +458,20 @@ class _CallScreenState extends State<CallScreen> {
           fit: StackFit.expand,
           children: [
             if (_rendererReady)
-              RTCVideoView(
-                _renderer,
-                objectFit: _cover
-                    ? RTCVideoViewObjectFit.RTCVideoViewObjectFitCover
-                    : RTCVideoViewObjectFit.RTCVideoViewObjectFitContain,
+              Semantics(
+                label: "Live video from ${widget.userName}'s phone",
+                child: RTCVideoView(
+                  _renderer,
+                  objectFit: _cover
+                      ? RTCVideoViewObjectFit.RTCVideoViewObjectFitCover
+                      : RTCVideoViewObjectFit.RTCVideoViewObjectFitContain,
+                ),
               ),
             // top bar
             Align(
               alignment: Alignment.topCenter,
               child: AnimatedOpacity(
-                opacity: _controls ? 1 : 0,
+                opacity: _controlsShown ? 1 : 0,
                 duration: const Duration(milliseconds: 200),
                 child: Container(
                   width: double.infinity,
@@ -463,7 +493,7 @@ class _CallScreenState extends State<CallScreen> {
                                   color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700)),
                           const SizedBox(height: 2),
                           Text(_frontCam ? 'Live - front camera' : 'Live - back camera',
-                              style: const TextStyle(color: Colors.white70, fontSize: 13)),
+                              style: const TextStyle(color: Colors.white70, fontSize: 14)),
                         ],
                       ),
                     ),
@@ -483,10 +513,13 @@ class _CallScreenState extends State<CallScreen> {
                     color: Colors.black87,
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: const Text(
-                    'Camera may be covered, or nothing is moving.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: Color(0xFFFFE08A), fontSize: 14),
+                  child: Semantics(
+                    liveRegion: true,
+                    child: const Text(
+                      'Camera may be covered, or nothing is moving.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Color(0xFFFFE08A), fontSize: 14),
+                    ),
                   ),
                 ),
               ),
@@ -494,10 +527,10 @@ class _CallScreenState extends State<CallScreen> {
             Align(
               alignment: Alignment.bottomCenter,
               child: AnimatedOpacity(
-                opacity: _controls ? 1 : 0,
+                opacity: _controlsShown ? 1 : 0,
                 duration: const Duration(milliseconds: 200),
                 child: IgnorePointer(
-                  ignoring: !_controls,
+                  ignoring: !_controlsShown,
                   child: Container(
                     width: double.infinity,
                     decoration: const BoxDecoration(
@@ -579,33 +612,48 @@ class _CallScreenState extends State<CallScreen> {
               Text('Emergency call from ${widget.deviceName}',
                   style: const TextStyle(color: Colors.white70, fontSize: 16)),
               const SizedBox(height: 24),
-              Text(
-                _statusText,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: _error != null ? const Color(0xFFFFB4AB) : Colors.white,
-                  fontSize: 18,
+              // Live region: Connecting / Connected / Ended / errors are read
+              // out as soon as they change.
+              Semantics(
+                liveRegion: true,
+                container: true,
+                child: Text(
+                  _statusText,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: _error != null ? const Color(0xFFFFB4AB) : Colors.white,
+                    fontSize: 18,
+                  ),
                 ),
               ),
               if (_video != _Video.off) ...[
                 const SizedBox(height: 10),
-                Text(
-                  _videoText,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: _video == _Video.unavailable
-                        ? const Color(0xFFFFB4AB)
-                        : Colors.white70,
-                    fontSize: 15,
+                Semantics(
+                  liveRegion: true,
+                  container: true,
+                  child: Text(
+                    _videoText,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: _video == _Video.unavailable
+                          ? const Color(0xFFFFB4AB)
+                          : Colors.white70,
+                      fontSize: 15,
+                    ),
                   ),
                 ),
               ],
               const Spacer(),
               // Temporary diagnostics (removed once calls are stable)
-              Text(
+              // Developer diagnostics: only in debug builds, and never read by a
+              // screen reader.
+              if (kDebugMode)
+              ExcludeSemantics(
+                child: Text(
                 'This phone: ${_peer?.diag ?? '-'}\nOther phone: ${(_peer?.remoteDiag.isEmpty ?? true) ? 'no data yet' : _peer!.remoteDiag}',
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.white38, fontSize: 11),
+                style: const TextStyle(color: Colors.white38, fontSize: 14),
+              ),
               ),
               const SizedBox(height: 16),
               _watchButton(),
@@ -618,9 +666,8 @@ class _CallScreenState extends State<CallScreen> {
                 style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.white38)),
               ),
               const SizedBox(height: 16),
-              SizedBox(
-                width: double.infinity,
-                height: 64,
+              ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 64, minWidth: double.infinity),
                 child: ElevatedButton(
                   onPressed: () => _close(endDb: true),
                   style: ElevatedButton.styleFrom(

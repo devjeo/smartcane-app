@@ -187,8 +187,10 @@ class _CustomTabBarState extends State<_CustomTabBar> with SingleTickerProviderS
     final screenWidth = MediaQuery.of(context).size.width;
     final tabWidth = screenWidth / _tabs.length;
 
+    // Minimum height, not a fixed one: at large font sizes the labels need
+    // more room and a fixed height would clip them.
     return Container(
-      height: 60 + bottomInset + 10,
+      constraints: BoxConstraints(minHeight: 60 + bottomInset + 10),
       padding: EdgeInsets.only(bottom: bottomInset + 10, top: 10),
       decoration: const BoxDecoration(
         color: AppColors.card,
@@ -221,26 +223,42 @@ class _CustomTabBarState extends State<_CustomTabBar> with SingleTickerProviderS
               final isFocused = widget.currentIndex == i;
               final tab = _tabs[i];
               return Expanded(
-                child: InkWell(
+                // One node per tab: "Home, tab 1 of 3", selected state, button
+                // role. The icon and text inside are hidden so they are not
+                // read a second time.
+                child: Semantics(
+                  button: true,
+                  selected: isFocused,
+                  container: true,
+                  excludeSemantics: true,
+                  label: '${tab.label}, tab ${i + 1} of ${_tabs.length}',
                   onTap: () => widget.onTap(i),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        isFocused ? tab.activeIcon : tab.icon,
-                        size: 24,
-                        color: isFocused ? AppColors.primary : AppColors.textSub,
+                  child: InkWell(
+                    onTap: () => widget.onTap(i),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 48),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            isFocused ? tab.activeIcon : tab.icon,
+                            size: 24,
+                            color: isFocused ? AppColors.primary : AppColors.textSub,
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            tab.label,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 14,
+                              color: isFocused ? AppColors.primary : AppColors.textSub,
+                              fontWeight: isFocused ? FontWeight.bold : FontWeight.normal,
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        tab.label,
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: isFocused ? AppColors.primary : AppColors.textSub,
-                          fontWeight: isFocused ? FontWeight.bold : FontWeight.normal,
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               );

@@ -1,11 +1,17 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../../models/geo_point.dart';
 import '../../models/route_model.dart';
-import '../../services/nav_engine.dart' show spokenManeuver;
+import '../../services/nav_engine.dart' show spokenDistance, spokenManeuver;
 import '../../services/route_service.dart';
+import '../../services/screen_reader_presence.dart';
+import '../../services/speech_service.dart';
 import '../../services/walk_controller.dart';
 import '../../theme/app_colors.dart';
+import '../widgets/where_am_i_button.dart';
 import 'route_widgets.dart';
 
 /// The cane user's walking screen. The walk itself runs in the background
@@ -30,7 +36,7 @@ class WalkScreen extends StatefulWidget {
   State<WalkScreen> createState() => _WalkScreenState();
 }
 
-class _WalkScreenState extends State<WalkScreen> {
+class _WalkScreenState extends State<WalkScreen> with WidgetsBindingObserver {
   final _walk = WalkController();
   GoogleMapController? _map;
 
@@ -45,12 +51,58 @@ class _WalkScreenState extends State<WalkScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _walk.addListener(_onWalk);
+    _walk.onAnnounce = _announce;
     _boot();
+  }
+
+  // ---- speaking through the screen reader (no double speech) ----
+
+  bool _inFront = true;
+  Timer? _presenceTimer;
+
+  /// The service asked the screen reader to read an instruction (it only does
+  /// this while the beat below is fresh).
+  void _announce(String text) {
+    if (!mounted) return;
+    SemanticsService.announce(text, Directionality.of(context));
+  }
+
+  /// Keeps ScreenReaderPresence fresh while a screen reader is on and this
+  /// screen is in front; otherwise marks it absent so the service speaks.
+  void _syncPresence() {
+    final on = mounted && _inFront && MediaQuery.of(context).accessibleNavigation;
+    if (on) {
+      if (_presenceTimer == null) {
+        ScreenReaderPresence.markPresent();
+        _presenceTimer = Timer.periodic(ScreenReaderPresence.beat, (_) => ScreenReaderPresence.markPresent());
+      }
+    } else {
+      _presenceTimer?.cancel();
+      _presenceTimer = null;
+      ScreenReaderPresence.markAbsent();
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncPresence();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _inFront = state == AppLifecycleState.resumed;
+    _syncPresence();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _presenceTimer?.cancel();
+    ScreenReaderPresence.markAbsent();
+    _walk.onAnnounce = null;
     _walk.removeListener(_onWalk);
     _walk.dispose();
     _map?.dispose();
@@ -81,6 +133,18 @@ class _WalkScreenState extends State<WalkScreen> {
       _starting = false;
       _startError = err;
     });
+    if (err != null) _tellStartFailed(err);
+  }
+
+  /// A walk that did not start must never fail silently: a blind user would
+  /// otherwise hear nothing at all. With a screen reader on, the error card
+  /// below is a live region and is read by it; otherwise speak it ourselves.
+  void _tellStartFailed(String err) {
+    if (!mounted) return;
+    final screenReader = MediaQuery.of(context).accessibleNavigation;
+    if (!screenReader) {
+      SpeechService.instance.speak('The walk did not start. $err');
+    }
   }
 
   /// Old routes carry their own path; a destination route gets its line from
@@ -170,14 +234,22 @@ class _WalkScreenState extends State<WalkScreen> {
 
   Widget _body() {
     if (_starting) {
-      return const Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            CircularProgressIndicator(),
-            SizedBox(height: 16),
-            Text('Starting your walk...', style: TextStyle(color: AppColors.textSub, fontSize: 16)),
-          ],
+      // Live region so a screen reader says it as soon as the screen opens.
+      return Center(
+        child: Semantics(
+          liveRegion: true,
+          container: true,
+          label: 'Starting your walk',
+          child: const ExcludeSemantics(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CircularProgressIndicator(),
+                SizedBox(height: 16),
+                Text('Starting your walk...', style: TextStyle(color: AppColors.textSub, fontSize: 16)),
+              ],
+            ),
+          ),
         ),
       );
     }
@@ -243,18 +315,30 @@ class _WalkScreenState extends State<WalkScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 72, color: color),
-            const SizedBox(height: 16),
+            // Title AND reason are one live region, so the reason (for example
+            // "Location permission is needed...") is read too, not just the title.
             Semantics(
               liveRegion: true,
-              child: Text(title,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: AppColors.textMain)),
+              container: true,
+              label: '$title. $text',
+              child: ExcludeSemantics(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(icon, size: 72, color: color),
+                    const SizedBox(height: 16),
+                    Text(title,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                            fontSize: 24, fontWeight: FontWeight.bold, color: AppColors.textMain)),
+                    const SizedBox(height: 8),
+                    Text(text,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(fontSize: 15, color: AppColors.textSub, height: 1.4)),
+                  ],
+                ),
+              ),
             ),
-            const SizedBox(height: 8),
-            Text(text,
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 15, color: AppColors.textSub, height: 1.4)),
             const SizedBox(height: 20),
             ...actions,
           ],
@@ -362,21 +446,32 @@ class _WalkScreenState extends State<WalkScreen> {
                   borderRadius: BorderRadius.circular(6),
                   child: LinearProgressIndicator(
                     value: frac,
+                    semanticsLabel: 'Route progress',
+                    semanticsValue: '${(frac * 100).round()} percent',
                     minHeight: 10,
                     backgroundColor: AppColors.border,
                     color: AppColors.primary,
                   ),
                 ),
                 const SizedBox(height: 6),
-                Text('${formatDistance(remaining)} to go',
-                    style: const TextStyle(fontSize: 14, color: AppColors.textSub)),
+                // Deliberately NOT a live region: it changes every few seconds
+                // and would talk constantly. Turn-by-turn speech and the
+                // "Repeat instruction" button cover updates; a screen-reader
+                // user can swipe here to read it when they want to.
+                Semantics(
+                  container: true,
+                  label: '${formatDistance(remaining)} to go',
+                  excludeSemantics: true,
+                  child: Text('${formatDistance(remaining)} to go',
+                      style: const TextStyle(fontSize: 14, color: AppColors.textSub)),
+                ),
                 if (weak) ...[
                   const SizedBox(height: 10),
                   _chip(Icons.signal_cellular_connected_no_internet_0_bar, 'GPS signal is weak', AppColors.warning),
                 ],
                 const SizedBox(height: 16),
-                SizedBox(
-                  height: 56,
+                ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 56),
                   child: ElevatedButton.icon(
                     onPressed: _walk.repeat,
                     icon: const Icon(Icons.volume_up),
@@ -388,10 +483,27 @@ class _WalkScreenState extends State<WalkScreen> {
                     ),
                   ),
                 ),
+                const SizedBox(height: 10),
+                WhereAmIButton(
+                  knownPosition: () {
+                    final la = (_walk.state['lat'] as num?)?.toDouble();
+                    final ln = (_walk.state['lng'] as num?)?.toDouble();
+                    return (la == null || ln == null) ? null : GeoPoint(la, ln);
+                  },
+                  // A heading from a standing phone is unreliable: only use it
+                  // when the phone is clearly on the move along the route.
+                  headingDeg: () => null,
+                  extra: () {
+                    final rem = (_walk.state['remaining_m'] as num?)?.toDouble() ?? 0;
+                    final off = _walk.state['off_route'] == true;
+                    return '${off ? 'You are off the route. ' : ''}'
+                        '${spokenDistance(rem)} to the end of the route.';
+                  },
+                ),
                 if (canGuideBack) ...[
                   const SizedBox(height: 10),
-                  SizedBox(
-                    height: 52,
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 52),
                     child: OutlinedButton.icon(
                       onPressed: _walk.guideBack,
                       icon: const Icon(Icons.near_me),
@@ -404,8 +516,8 @@ class _WalkScreenState extends State<WalkScreen> {
                   ),
                 ],
                 const SizedBox(height: 10),
-                SizedBox(
-                  height: 52,
+                ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 52),
                   child: OutlinedButton.icon(
                     onPressed: _ending ? null : _confirmEnd,
                     icon: const Icon(Icons.stop_circle_outlined, color: AppColors.alert),
@@ -421,7 +533,7 @@ class _WalkScreenState extends State<WalkScreen> {
                 const Text(
                   'Voice guidance keeps working with the screen off. The walk also keeps going if you leave this screen.',
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 12, color: AppColors.textSub, height: 1.4),
+                  style: TextStyle(fontSize: 14, color: AppColors.textSub, height: 1.4),
                 ),
               ],
             ),
@@ -431,7 +543,17 @@ class _WalkScreenState extends State<WalkScreen> {
     );
   }
 
-  Widget _chip(IconData icon, String text, Color color) => Container(
+  /// Status chip (for example "GPS signal is weak"). A live region: it only
+  /// appears when something changes, so a screen reader announces it.
+  Widget _chip(IconData icon, String text, Color color) => Semantics(
+        liveRegion: true,
+        container: true,
+        label: text,
+        excludeSemantics: true,
+        child: _chipBody(icon, text, color),
+      );
+
+  Widget _chipBody(IconData icon, String text, Color color) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(
           color: color.withOpacity(0.1),
@@ -442,7 +564,7 @@ class _WalkScreenState extends State<WalkScreen> {
           children: [
             Icon(icon, size: 18, color: color),
             const SizedBox(width: 8),
-            Text(text, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: color)),
+            Text(text, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: color)),
           ],
         ),
       );
@@ -492,6 +614,7 @@ class _WalkScreenState extends State<WalkScreen> {
           bottom: 12,
           child: FloatingActionButton.small(
             heroTag: 'walk_recenter',
+            tooltip: _following ? 'Following you. Tap to stop following' : 'Follow your position on the map',
             backgroundColor: AppColors.card,
             foregroundColor: AppColors.primary,
             onPressed: () {

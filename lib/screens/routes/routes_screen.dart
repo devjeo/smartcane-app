@@ -234,13 +234,9 @@ class _RoutesScreenState extends State<RoutesScreen> {
   }
 
   Future<void> _showDetails(RouteModel summary) async {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: AppColors.card,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
+    // A normal full screen page (with a Back button), not a draggable sheet:
+    // sheets are awkward to operate with a screen reader.
+    Navigator.of(context).push<void>(MaterialPageRoute(
       builder: (_) => _RouteDetailsSheet(
         summary: summary,
         canManage: _canManage,
@@ -259,7 +255,7 @@ class _RoutesScreenState extends State<RoutesScreen> {
           _delete(summary);
         },
       ),
-    );
+    ));
   }
 
   @override
@@ -367,7 +363,7 @@ class _RoutesScreenState extends State<RoutesScreen> {
                 Text(s.routeName,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 13, color: AppColors.textMain)),
+                    style: const TextStyle(fontSize: 14, color: AppColors.textMain)),
               ],
             ),
           ),
@@ -398,7 +394,7 @@ class _RoutesScreenState extends State<RoutesScreen> {
         title: const Text('Let the cane user make routes',
             style: TextStyle(fontWeight: FontWeight.w600, color: AppColors.textMain)),
         subtitle: const Text('They can add, edit and delete routes themselves.',
-            style: TextStyle(fontSize: 12, color: AppColors.textSub)),
+            style: TextStyle(fontSize: 14, color: AppColors.textSub)),
       ),
     );
   }
@@ -413,7 +409,20 @@ class _RoutesScreenState extends State<RoutesScreen> {
         borderRadius: BorderRadius.circular(15),
         border: Border.all(color: AppColors.border),
       ),
-      child: InkWell(
+      // One spoken item: "Name, From A to B, 1.2 km, Hand drawn route. Button."
+      child: Semantics(
+        button: true,
+        container: true,
+        excludeSemantics: true,
+        label: [
+          r.name,
+          if (r.isDestination && to != null) 'To $to' else if (from != null && to != null) '$from to $to',
+          r.summaryText,
+          r.isDestination ? 'Destination route' : (r.isDrawn ? 'Hand drawn route' : 'Google route'),
+        ].join(', '),
+        hint: 'Opens route details',
+        onTap: () => _showDetails(r),
+        child: InkWell(
         onTap: () => _showDetails(r),
         borderRadius: BorderRadius.circular(15),
         child: Padding(
@@ -446,13 +455,13 @@ class _RoutesScreenState extends State<RoutesScreen> {
                       Text('To $to',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 12, color: AppColors.textSub)),
+                          style: const TextStyle(fontSize: 14, color: AppColors.textSub)),
                     ] else if (from != null && to != null) ...[
                       const SizedBox(height: 2),
                       Text('$from to $to',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 12, color: AppColors.textSub)),
+                          style: const TextStyle(fontSize: 14, color: AppColors.textSub)),
                     ],
                     const SizedBox(height: 6),
                     Row(
@@ -462,7 +471,7 @@ class _RoutesScreenState extends State<RoutesScreen> {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
-                                  fontSize: 13,
+                                  fontSize: 14,
                                   fontWeight: FontWeight.w600,
                                   color: AppColors.textSub)),
                         ),
@@ -477,6 +486,7 @@ class _RoutesScreenState extends State<RoutesScreen> {
             ],
           ),
         ),
+      ),
       ),
     );
   }
@@ -504,6 +514,13 @@ class _RouteDetailsSheet extends StatefulWidget {
 class _RouteDetailsSheetState extends State<_RouteDetailsSheet> {
   RouteModel? _full;
   String? _error;
+  final ScrollController _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -528,22 +545,16 @@ class _RouteDetailsSheetState extends State<_RouteDetailsSheet> {
   @override
   Widget build(BuildContext context) {
     final r = widget.summary;
-    return DraggableScrollableSheet(
-      expand: false,
-      initialChildSize: 0.65,
-      minChildSize: 0.35,
-      maxChildSize: 0.92,
-      builder: (_, controller) => Column(
+    return Scaffold(
+      backgroundColor: AppColors.card,
+      appBar: AppBar(
+        backgroundColor: AppColors.card,
+        foregroundColor: AppColors.textMain,
+        elevation: 0,
+        title: const Text('Route details'),
+      ),
+      body: Column(
         children: [
-          const SizedBox(height: 10),
-          Container(
-            width: 40,
-            height: 4,
-            decoration: BoxDecoration(
-              color: AppColors.border,
-              borderRadius: BorderRadius.circular(2),
-            ),
-          ),
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
             child: Row(
@@ -552,17 +563,20 @@ class _RouteDetailsSheetState extends State<_RouteDetailsSheet> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(r.name,
-                          style: const TextStyle(
-                              fontSize: 20,
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.textMain)),
+                      Semantics(
+                        header: true,
+                        child: Text(r.name,
+                            style: const TextStyle(
+                                fontSize: 20,
+                                fontWeight: FontWeight.bold,
+                                color: AppColors.textMain)),
+                      ),
                       const SizedBox(height: 4),
                       Text(
                           r.isDestination && r.endLabel.isNotEmpty
                               ? 'To ${r.endLabel}'
                               : r.summaryText,
-                          style: const TextStyle(fontSize: 13, color: AppColors.textSub)),
+                          style: const TextStyle(fontSize: 14, color: AppColors.textSub)),
                     ],
                   ),
                 ),
@@ -584,9 +598,8 @@ class _RouteDetailsSheetState extends State<_RouteDetailsSheet> {
           if (widget.onStart != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-              child: SizedBox(
-                width: double.infinity,
-                height: 52,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 52, minWidth: double.infinity),
                 child: ElevatedButton.icon(
                   onPressed: _full == null ? null : widget.onStart,
                   icon: const Icon(Icons.directions_walk),
@@ -606,6 +619,7 @@ class _RouteDetailsSheetState extends State<_RouteDetailsSheet> {
                     child: Padding(
                       padding: const EdgeInsets.all(20),
                       child: Text(_error!,
+                          semanticsLabel: _error,
                           textAlign: TextAlign.center,
                           style: const TextStyle(color: AppColors.textSub)),
                     ),
@@ -623,7 +637,7 @@ class _RouteDetailsSheetState extends State<_RouteDetailsSheet> {
                               ),
                             ),
                           )
-                        : StepsList(steps: _full!.steps, controller: controller),
+                        : StepsList(steps: _full!.steps, controller: _scroll),
           ),
         ],
       ),

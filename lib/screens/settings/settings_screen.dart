@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../a11y/semantics_helpers.dart';
 import 'package:ionicons_plus/ionicons_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../services/background_location_service.dart'
@@ -6,6 +7,7 @@ import '../../services/background_location_service.dart'
 import '../../services/main_tab_controller.dart';
 import '../../services/supabase_service.dart';
 import '../../theme/app_colors.dart';
+import '../../theme/app_theme.dart';
 
 /// Equivalent of `export default function SettingsTab()` in settings.tsx.
 class SettingsScreen extends StatefulWidget {
@@ -94,8 +96,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 20, 20, 40),
           children: [
-            const Text('Account Settings',
-                style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: AppColors.textMain)),
+            A11yHeading(
+              child: const Text('Account Settings',
+                  style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: AppColors.textMain)),
+            ),
             const SizedBox(height: 25),
 
             // Profile card
@@ -110,6 +114,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               child: Row(
                 children: [
+                  // ONE stop for who is signed in; the edit button stays separate.
+                  Expanded(
+                    child: SpeakGroup(
+                      label: Spoken.join([
+                        'Your profile',
+                        _profileName,
+                        _profileEmail,
+                        'Location: $_profileLocation',
+                      ]),
+                      child: Row(
+                  children: [
                   Container(
                     width: 60,
                     height: 60,
@@ -127,24 +142,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             style: const TextStyle(
                                 fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.textMain)),
                         Text(_profileEmail,
-                            style: const TextStyle(fontSize: 13, color: AppColors.textSub)),
+                            style: const TextStyle(fontSize: 14, color: AppColors.textSub)),
                         const SizedBox(height: 6),
                         Row(
                           children: [
                             const Icon(Ionicons.location, size: 12, color: AppColors.textSub),
                             const SizedBox(width: 4),
                             Text(_profileLocation,
-                                style: const TextStyle(fontSize: 12, color: AppColors.textSub)),
+                                style: const TextStyle(fontSize: 14, color: AppColors.textSub)),
                           ],
                         ),
                       ],
                     ),
                   ),
+                  ],
+                      ),
+                    ),
+                  ),
                   Container(
-                    width: 36,
-                    height: 36,
+                    width: 48,
+                    height: 48,
                     decoration: const BoxDecoration(color: Color(0xFFF1F5F9), shape: BoxShape.circle),
                     child: IconButton(
+                      tooltip: 'Edit profile',
                       padding: EdgeInsets.zero,
                       icon: const Icon(Ionicons.pencil, size: 18, color: AppColors.primary),
                       onPressed: () => Navigator.of(context).pushReplacementNamed('/edit-profile'),
@@ -178,6 +198,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ]),
             const SizedBox(height: 25),
 
+            _SectionTitle('Display'),
+            _SectionCard(children: [
+              ValueListenableBuilder<bool>(
+                valueListenable: DisplaySettings.highContrast,
+                builder: (context, on, _) => SwitchListTile(
+                  value: on,
+                  onChanged: DisplaySettings.setHighContrast,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 15, vertical: 4),
+                  title: const Text('High contrast',
+                      style: TextStyle(fontSize: 16, color: AppColors.textMain, fontWeight: FontWeight.w500)),
+                  subtitle: const Text('Bolder text and stronger outlines. Also follows your phone\'s setting.',
+                      style: TextStyle(fontSize: 14, color: AppColors.textSub)),
+                ),
+              ),
+            ]),
+            const SizedBox(height: 25),
+
             _SectionTitle('Support'),
             _SectionCard(children: [
               _LinkRow(
@@ -189,7 +226,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
             const SizedBox(height: 10),
 
             // Logout button
-            InkWell(
+            A11yButton(
+              label: 'Log out',
+              hint: 'Asks you to confirm first',
+              onTap: _handleLogout,
+              child: InkWell(
               borderRadius: BorderRadius.circular(15),
               onTap: _handleLogout,
               child: Container(
@@ -211,10 +252,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ),
             ),
+            ),
 
             const Center(
               child: Text('SmartCaneApp v1.0.0',
-                  style: TextStyle(color: AppColors.textSub, fontSize: 12)),
+                  style: TextStyle(color: AppColors.textSub, fontSize: 14)),
             ),
           ],
         ),
@@ -231,10 +273,12 @@ class _SectionTitle extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10, left: 5),
-      child: Text(
-        title.toUpperCase(),
-        style: const TextStyle(
-            fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.textSub, letterSpacing: 0.5),
+      child: A11yHeading(
+        child: Text(
+          title.toUpperCase(),
+          style: const TextStyle(
+              fontSize: 14, fontWeight: FontWeight.bold, color: AppColors.textSub, letterSpacing: 0.5),
+        ),
       ),
     );
   }
@@ -267,14 +311,18 @@ class _LinkRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
+    return A11yButton(
+      label: label,
+      onTap: onTap,
+      child: InkWell(
       onTap: onTap,
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 15),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Row(
+            Expanded(
+              child: Row(
               children: [
                 Container(
                   width: 32,
@@ -287,13 +335,17 @@ class _LinkRow extends StatelessWidget {
                   child: Icon(icon, size: 20, color: AppColors.textSub),
                 ),
                 const SizedBox(width: 15),
-                Text(label,
-                    style: const TextStyle(fontSize: 16, color: AppColors.textMain, fontWeight: FontWeight.w500)),
+                Expanded(
+                  child: Text(label,
+                      style: const TextStyle(fontSize: 16, color: AppColors.textMain, fontWeight: FontWeight.w500)),
+                ),
               ],
+            ),
             ),
             const Icon(Ionicons.chevron_forward, size: 20, color: AppColors.border),
           ],
         ),
+      ),
       ),
     );
   }

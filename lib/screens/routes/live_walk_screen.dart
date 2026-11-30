@@ -9,6 +9,7 @@ import '../../models/route_model.dart';
 import '../../services/nav_engine.dart' show spokenManeuver;
 import '../../services/route_service.dart';
 import '../../theme/app_colors.dart';
+import '../widgets/location_summary_card.dart';
 import 'route_widgets.dart';
 
 /// Guardian's (or any linked person's) view of a walk.
@@ -222,9 +223,21 @@ class _LiveWalkScreenState extends State<LiveWalkScreen> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
             children: [
+              // Where the walker is, in words.
+              LocationSummaryCard(
+                name: 'The walker',
+                lat: s.lastLat,
+                lng: s.lastLng,
+                updatedAt: s.lastUpdate,
+                online: s.isActive && !s.isStale,
+                stale: s.isStale || !s.isActive,
+              ),
+              const SizedBox(height: 14),
               ClipRRect(
                 borderRadius: BorderRadius.circular(6),
                 child: LinearProgressIndicator(
+                  semanticsLabel: 'Walk progress',
+                  semanticsValue: '${(s.fraction * 100).round()} percent',
                   value: s.fraction,
                   minHeight: 10,
                   backgroundColor: AppColors.border,
@@ -238,7 +251,7 @@ class _LiveWalkScreenState extends State<LiveWalkScreen> {
                 style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.textMain),
               ),
               const SizedBox(height: 4),
-              Text(_timesText(s), style: const TextStyle(fontSize: 12, color: AppColors.textSub)),
+              Text(_timesText(s), style: const TextStyle(fontSize: 14, color: AppColors.textSub)),
               if (s.isActive && next != null) ...[
                 const SizedBox(height: 16),
                 Container(
@@ -257,7 +270,7 @@ class _LiveWalkScreenState extends State<LiveWalkScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             const Text('Next',
-                                style: TextStyle(fontSize: 12, color: AppColors.textSub)),
+                                style: TextStyle(fontSize: 14, color: AppColors.textSub)),
                             Text(
                               next.text.isNotEmpty ? next.text : spokenManeuver(next.maneuver),
                               style: const TextStyle(
@@ -435,6 +448,7 @@ class _LiveWalkScreenState extends State<LiveWalkScreen> {
             bottom: 12,
             child: FloatingActionButton.small(
               heroTag: 'live_follow',
+            tooltip: _following ? 'Following you. Tap to stop following' : 'Follow your position on the map',
               backgroundColor: AppColors.card,
               foregroundColor: AppColors.primary,
               onPressed: () {

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:ionicons_plus/ionicons_plus.dart';
+import '../../../a11y/semantics_helpers.dart';
 import '../../../models/device_model.dart';
 import '../../../models/route_model.dart';
 import '../../../theme/app_colors.dart';
@@ -88,6 +89,38 @@ class DeviceCard extends StatelessWidget {
     return null;
   }
 
+  /// What TalkBack says for the whole info block, as one sentence per fact.
+  /// Keep it in step with what [_statusLine] and the chips show.
+  String _spokenSummary() {
+    final w = walk;
+    String? doing;
+    if (w != null) {
+      final pct = (w.fraction * 100).round();
+      doing = w.offRoute
+          ? 'Off route on ${w.routeName}, $pct percent done'
+          : 'Walking ${w.routeName}, $pct percent done';
+    } else if (!device.isOnline) {
+      doing = device.lastSeenAt == null
+          ? 'Never connected'
+          : 'Last seen ${Spoken.ago(device.lastSeenAt)}';
+    } else {
+      final a = device.activityStatus;
+      doing = (a != null && a.isNotEmpty) ? Spoken.activity(a) : null;
+    }
+    final loc = device.location.trim();
+    return Spoken.join([
+      if (sosActive) 'SOS sent. Check on ${device.userName} now',
+      Spoken.caneName(device.name),
+      device.hasUser ? 'Carried by ${device.userName}' : 'No user linked',
+      'Your role: ${device.roleLabel}',
+      device.isOnline ? 'Online' : 'Offline',
+      Spoken.battery(device.battery, lowAt: kLowBatteryPercent),
+      doing,
+      if (loc.isNotEmpty) '${device.isOnline ? 'Location' : 'Last known location'}: $loc',
+      callWarning,
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) {
     final lowBattery = device.battery <= kLowBatteryPercent;
@@ -115,8 +148,16 @@ class DeviceCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (hero) _heroPanel(),
-            InkWell(
+            if (hero) ExcludeSemantics(child: _heroPanel()), // address is in the summary
+            // ONE stop for the whole info block. Its texts and icons are
+            // hidden individually (ExcludeSemantics) so the settings and
+            // alerts buttons inside it stay separate stops of their own.
+            Semantics(
+              container: true,
+              label: _spokenSummary(),
+              hint: 'Double tap to track on the map',
+              button: true,
+              child: InkWell(
               onTap: onTrack,
               child: Padding(
                 padding: const EdgeInsets.all(16),
@@ -127,7 +168,8 @@ class DeviceCard extends StatelessWidget {
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Stack(
+                        ExcludeSemantics(
+                          child: Stack(
                           clipBehavior: Clip.none,
                           children: [
                             Container(
@@ -159,8 +201,10 @@ class DeviceCard extends StatelessWidget {
                             ),
                           ],
                         ),
+                        ),
                         const SizedBox(width: 12),
                         Expanded(
+                          child: ExcludeSemantics(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -173,19 +217,25 @@ class DeviceCard extends StatelessWidget {
                               const SizedBox(height: 2),
                               Text('${device.name} · ${device.roleLabel}',
                                   style: const TextStyle(
-                                      fontSize: 13, color: AppColors.textSub),
+                                      fontSize: 14, color: AppColors.textSub),
                                   overflow: TextOverflow.ellipsis),
                             ],
                           ),
+                          ),
                         ),
                         if (onSettings != null)
-                          InkWell(
+                          SpeakButton(
+                            label: 'Settings for ${device.name}',
+                            hint: "Opens this cane's settings",
                             onTap: onSettings,
-                            borderRadius: BorderRadius.circular(20),
-                            child: const Padding(
-                              padding: EdgeInsets.all(6),
-                              child: Icon(Ionicons.settings_outline,
-                                  size: 22, color: AppColors.textSub),
+                            child: InkWell(
+                              onTap: onSettings,
+                              borderRadius: BorderRadius.circular(24),
+                              child: const Padding(
+                                padding: EdgeInsets.all(13), // 22 icon + 26 = 48 touch area
+                                child: Icon(Ionicons.settings_outline,
+                                    size: 22, color: AppColors.textSub),
+                              ),
                             ),
                           ),
                       ],
@@ -197,8 +247,9 @@ class DeviceCard extends StatelessWidget {
                     Wrap(
                       spacing: 8,
                       runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        _Chip(
+                        ExcludeSemantics(child: _Chip(
                           label: device.isOnline ? 'Online' : 'Offline',
                           fg: device.isOnline ? AppColors.online : AppColors.textSub,
                           bg: device.isOnline
@@ -206,21 +257,30 @@ class DeviceCard extends StatelessWidget {
                               : const Color(0xFFF1F5F9),
                           icon: Ionicons.ellipse,
                           iconSize: 8,
-                        ),
-                        _Chip(
+                        )),
+                        ExcludeSemantics(child: _Chip(
                           label: '${device.battery}%',
                           fg: lowBattery ? AppColors.alert : AppColors.textMain,
                           bg: lowBattery ? const Color(0xFFFEE2E2) : const Color(0xFFF1F5F9),
                           icon: lowBattery ? Ionicons.battery_dead : Ionicons.battery_full,
-                        ),
+                        )),
                         if (device.alerts > 0)
-                          GestureDetector(
+                          SpeakButton(
+                            label: '${device.alerts} ${device.alerts == 1 ? 'alert' : 'alerts'}',
+                            hint: 'Opens the alert log',
                             onTap: onAlertsTap,
-                            child: _Chip(
-                              label: '${device.alerts} ${device.alerts == 1 ? 'alert' : 'alerts'}',
-                              fg: Colors.white,
-                              bg: AppColors.alert,
-                              icon: Ionicons.notifications,
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: onAlertsTap,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 10), // 48 tall touch area
+                                child: _Chip(
+                                  label: '${device.alerts} ${device.alerts == 1 ? 'alert' : 'alerts'}',
+                                  fg: Colors.white,
+                                  bg: AppColors.alert,
+                                  icon: Ionicons.notifications,
+                                ),
+                              ),
                             ),
                           ),
                       ],
@@ -228,30 +288,30 @@ class DeviceCard extends StatelessWidget {
 
                     if (status != null) ...[
                       const SizedBox(height: 10),
-                      Row(
+                      ExcludeSemantics(child: Row(
                         children: [
                           Icon(status.icon, size: 15, color: status.color),
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(status.text,
                                 style: TextStyle(
-                                    fontSize: 13,
+                                    fontSize: 14,
                                     fontWeight: FontWeight.w600,
                                     color: status.color),
                                 overflow: TextOverflow.ellipsis),
                           ),
                         ],
-                      ),
+                      )),
                     ],
 
                     if (!hero) ...[
                       const SizedBox(height: 8),
-                      _addressRow(),
+                      ExcludeSemantics(child: _addressRow()),
                     ],
 
                     if (callWarning != null) ...[
                       const SizedBox(height: 12),
-                      Container(
+                      ExcludeSemantics(child: Container(
                         width: double.infinity,
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
@@ -267,15 +327,16 @@ class DeviceCard extends StatelessWidget {
                             Expanded(
                               child: Text(callWarning!,
                                   style: const TextStyle(
-                                      fontSize: 12, color: _amber, height: 1.4)),
+                                      fontSize: 14, color: _amber, height: 1.4)),
                             ),
                           ],
                         ),
-                      ),
+                      )),
                     ],
                   ],
                 ),
               ),
+            ),
             ),
 
             // Actions
@@ -287,6 +348,7 @@ class DeviceCard extends StatelessWidget {
                     flex: 2,
                     child: _ActionButton(
                       label: sosActive ? 'Track now' : 'Track',
+                      spoken: sosActive ? 'Track now, ${device.name}' : 'Track ${device.name}',
                       icon: Ionicons.navigate,
                       filled: true,
                       color: sosActive ? AppColors.alert : AppColors.primary,
@@ -299,6 +361,7 @@ class DeviceCard extends StatelessWidget {
                       flex: 2,
                       child: _ActionButton(
                         label: 'Routes',
+                        spoken: 'Routes for ${device.name}',
                         icon: Ionicons.map_outline,
                         onTap: onRoutes!,
                       ),
@@ -309,6 +372,7 @@ class DeviceCard extends StatelessWidget {
                     flex: 2,
                     child: _ActionButton(
                       label: 'Logs',
+                      spoken: 'Logs for ${device.name}',
                       icon: Ionicons.document_text_outline,
                       onTap: onLogs,
                     ),
@@ -328,7 +392,7 @@ class DeviceCard extends StatelessWidget {
           const SizedBox(width: 6),
           Expanded(
             child: Text(device.location,
-                style: const TextStyle(fontSize: 13, color: AppColors.textMain),
+                style: const TextStyle(fontSize: 14, color: AppColors.textMain),
                 overflow: TextOverflow.ellipsis),
           ),
         ],
@@ -364,7 +428,7 @@ class DeviceCard extends StatelessWidget {
                 borderRadius: BorderRadius.circular(10),
               ),
               child: Text(device.location,
-                  style: const TextStyle(fontSize: 12, color: AppColors.textMain),
+                  style: const TextStyle(fontSize: 14, color: AppColors.textMain),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis),
             ),
@@ -400,7 +464,7 @@ class _Chip extends StatelessWidget {
           Icon(icon, size: iconSize, color: fg),
           const SizedBox(width: 5),
           Text(label,
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: fg)),
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: fg)),
         ],
       ),
     );
@@ -409,12 +473,16 @@ class _Chip extends StatelessWidget {
 
 class _ActionButton extends StatelessWidget {
   final String label;
+
+  /// What TalkBack says. Must contain [label] so Voice Access still works.
+  final String spoken;
   final IconData icon;
   final VoidCallback onTap;
   final bool filled;
   final Color color;
   const _ActionButton({
     required this.label,
+    required this.spoken,
     required this.icon,
     required this.onTap,
     this.filled = false,
@@ -424,14 +492,17 @@ class _ActionButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final fg = filled ? Colors.white : AppColors.textMain;
-    return Material(
+    return A11yButton(
+      label: spoken,
+      onTap: onTap,
+      child: Material(
       color: filled ? color : Colors.white,
       borderRadius: BorderRadius.circular(12),
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(12),
         child: Container(
-          height: 42,
+          constraints: const BoxConstraints(minHeight: 48),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(12),
             border: filled ? null : Border.all(color: AppColors.border),
@@ -445,12 +516,13 @@ class _ActionButton extends StatelessWidget {
               Flexible(
                 child: Text(label,
                     style: TextStyle(
-                        fontSize: 13, fontWeight: FontWeight.bold, color: fg),
+                        fontSize: 14, fontWeight: FontWeight.bold, color: fg),
                     overflow: TextOverflow.ellipsis),
               ),
             ],
           ),
         ),
+      ),
       ),
     );
   }

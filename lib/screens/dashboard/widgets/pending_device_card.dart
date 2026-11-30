@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:ionicons_plus/ionicons_plus.dart';
+import '../../../a11y/semantics_helpers.dart';
 import '../../../theme/app_colors.dart';
 import '../../../services/pending_device_store.dart';
 
@@ -12,7 +13,12 @@ class PendingDeviceCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Opacity(
+    return SpeakGroup(
+      label: Spoken.join([
+        'Setting up ${device.name}',
+        'It will appear here once the cane finishes registering',
+      ]),
+      child: Opacity(
       opacity: 0.7,
       child: Container(
         padding: const EdgeInsets.all(20),
@@ -40,7 +46,7 @@ class PendingDeviceCard extends StatelessWidget {
                   const SizedBox(height: 2),
                   const Text(
                     'Setting up — this will appear once your cane finishes registering.',
-                    style: TextStyle(fontSize: 12, color: AppColors.textSub),
+                    style: TextStyle(fontSize: 14, color: AppColors.textSub),
                   ),
                 ],
               ),
@@ -48,6 +54,7 @@ class PendingDeviceCard extends StatelessWidget {
             const Icon(Ionicons.time_outline, size: 20, color: AppColors.textSub),
           ],
         ),
+      ),
       ),
     );
   }

@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_background_service/flutter_background_service.dart';
 
 import 'background_location_service.dart' show startBackgroundTracking;
@@ -13,7 +12,11 @@ import 'route_service.dart';
 class WalkController extends ChangeNotifier {
   final FlutterBackgroundService _svc = FlutterBackgroundService();
   StreamSubscription? _stateSub;
-  StreamSubscription? _cueSub;
+  StreamSubscription? _saySub;
+
+  /// Set by the walk screen. Called when the service wants a screen reader to
+  /// read an instruction (see ScreenReaderPresence) instead of speaking it.
+  void Function(String text)? onAnnounce;
 
   Map<String, dynamic> state = const {'phase': 'idle'};
 
@@ -32,7 +35,12 @@ class WalkController extends ChangeNotifier {
       state = Map<String, dynamic>.from(e);
       notifyListeners();
     });
-    _cueSub ??= _svc.on('walkCue').listen((e) => _buzz(e?['haptic']?.toString()));
+    _saySub ??= _svc.on('walkSay').listen((e) {
+      final t = e?['text']?.toString() ?? '';
+      if (t.isNotEmpty) onAnnounce?.call(t);
+    });
+    // Vibration cues are played by WalkRunner in the background service now
+    // (they must work with the screen off), so the screen no longer buzzes.
   }
 
   /// Asks the service whether a walk is in progress. Returns its state, or
@@ -110,36 +118,10 @@ class WalkController extends ChangeNotifier {
   void repeat() => _svc.invoke('walkRepeat');
   void guideBack() => _svc.invoke('walkGuideBack');
 
-  Future<void> _buzz(String? kind) async {
-    try {
-      switch (kind) {
-        case 'turn':
-          await HapticFeedback.heavyImpact();
-          await Future.delayed(const Duration(milliseconds: 180));
-          await HapticFeedback.heavyImpact();
-          break;
-        case 'arrive':
-          for (var i = 0; i < 3; i++) {
-            await HapticFeedback.heavyImpact();
-            await Future.delayed(const Duration(milliseconds: 200));
-          }
-          break;
-        case 'warn':
-          await HapticFeedback.vibrate();
-          await Future.delayed(const Duration(milliseconds: 250));
-          await HapticFeedback.vibrate();
-          break;
-        case 'light':
-          await HapticFeedback.mediumImpact();
-          break;
-      }
-    } catch (_) {}
-  }
-
   @override
   void dispose() {
     _stateSub?.cancel();
-    _cueSub?.cancel();
+    _saySub?.cancel();
     super.dispose();
   }
 }

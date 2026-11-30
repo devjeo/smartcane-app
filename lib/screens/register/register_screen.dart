@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../a11y/semantics_helpers.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../services/supabase_service.dart';
 
@@ -6,9 +7,9 @@ class _Colors {
   static const bg = Color(0xFFF8FAFC);
   static const card = Color(0xFFFFFFFF);
   static const textMain = Color(0xFF1E293B);
-  static const textSub = Color(0xFF64748B);
+  static const textSub = Color(0xFF475569);
   static const border = Color(0xFFE2E8F0);
-  static const primary = Color(0xFF007BFF);
+  static const primary = Color(0xFF0062CC);
 }
 
 class RegisterScreen extends StatefulWidget {
@@ -128,14 +129,20 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   Positioned(
                     left: 0,
                     top: 20,
-                    child: InkWell(
+                    child: Semantics(
+                      button: true,
+                      label: 'Back',
+                      excludeSemantics: true,
                       onTap: () => Navigator.of(context).pop(),
-                      borderRadius: BorderRadius.circular(20),
-                      child: Container(
-                        width: 40,
-                        height: 40,
-                        decoration: const BoxDecoration(color: _Colors.card, shape: BoxShape.circle),
-                        child: const Icon(Icons.arrow_back, size: 24, color: _Colors.textMain),
+                      child: InkWell(
+                        onTap: () => Navigator.of(context).pop(),
+                        borderRadius: BorderRadius.circular(24),
+                        child: Container(
+                          width: 48,
+                          height: 48,
+                          decoration: const BoxDecoration(color: _Colors.card, shape: BoxShape.circle),
+                          child: const Icon(Icons.arrow_back, size: 24, color: _Colors.textMain),
+                        ),
                       ),
                     ),
                   ),
@@ -148,8 +155,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         decoration: const BoxDecoration(color: _Colors.primary, shape: BoxShape.circle),
                         child: const Icon(Icons.person_add_alt_outlined, size: 36, color: Colors.white),
                       ),
-                      const Text('Create Account',
-                          style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold, color: _Colors.textMain)),
+                      A11yHeading(child: const Text('Create Account',
+                          style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold, color: _Colors.textMain))),
                       const SizedBox(height: 5),
                       const Text('Set up your Guardian profile', style: TextStyle(fontSize: 14, color: _Colors.textSub)),
                     ],
@@ -185,6 +192,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       hint: '••••••••',
                       obscureText: !_showPassword,
                       suffixIcon: IconButton(
+                        tooltip: _showPassword ? 'Hide password' : 'Show password',
                         icon: Icon(_showPassword ? Icons.visibility_off_outlined : Icons.visibility_outlined,
                             size: 20, color: _Colors.textSub),
                         onPressed: () => setState(() => _showPassword = !_showPassword),
@@ -199,9 +207,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       obscureText: !_showPassword,
                     ),
                     const SizedBox(height: 10),
-                    SizedBox(
-                      width: double.infinity,
-                      height: 50,
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 50, minWidth: double.infinity),
                       child: ElevatedButton(
                         onPressed: _isLoading ? null : _handleRegister,
                         style: ElevatedButton.styleFrom(
@@ -219,15 +226,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           Expanded(child: Divider(color: _Colors.border)),
                           Padding(
                             padding: EdgeInsets.symmetric(horizontal: 10),
-                            child: Text('OR', style: TextStyle(color: _Colors.textSub, fontSize: 12, fontWeight: FontWeight.bold)),
+                            child: Text('OR', style: TextStyle(color: _Colors.textSub, fontSize: 14, fontWeight: FontWeight.bold)),
                           ),
                           Expanded(child: Divider(color: _Colors.border)),
                         ],
                       ),
                     ),
-                    SizedBox(
-                      width: double.infinity,
-                      height: 50,
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 50, minWidth: double.infinity),
                       child: OutlinedButton.icon(
                         onPressed: _isLoading ? null : _handleGoogleAuth,
                         style: OutlinedButton.styleFrom(
@@ -250,8 +256,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     const Text('Already have an account? ', style: TextStyle(color: _Colors.textSub, fontSize: 14)),
-                    GestureDetector(
-                      onTap: () => Navigator.of(context).pushReplacementNamed('/login'),
+                    TextButton(
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                      ),
+                      onPressed: () => Navigator.of(context).pushReplacementNamed('/login'),
                       child: const Text('Login Here',
                           style: TextStyle(color: _Colors.primary, fontSize: 14, fontWeight: FontWeight.bold)),
                     ),
@@ -290,8 +300,11 @@ class _LabeledInput extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label.toUpperCase(),
-            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: _Colors.textSub, letterSpacing: 0.5)),
+        // The visible label is silent: the field below says its own name.
+        ExcludeSemantics(
+          child: Text(label.toUpperCase(),
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: _Colors.textSub, letterSpacing: 0.5)),
+        ),
         const SizedBox(height: 8),
         Container(
           height: 50,
@@ -306,7 +319,9 @@ class _LabeledInput extends StatelessWidget {
               Icon(icon, size: 20, color: _Colors.textSub),
               const SizedBox(width: 10),
               Expanded(
-                child: TextField(
+                child: Semantics(
+                  label: label,
+                  child: TextField(
                   controller: controller,
                   obscureText: obscureText,
                   keyboardType: keyboardType,
@@ -317,7 +332,7 @@ class _LabeledInput extends StatelessWidget {
                     border: InputBorder.none,
                     isDense: true,
                   ),
-                ),
+                )),
               ),
               if (suffixIcon != null) suffixIcon!,
             ],
@@ -326,4 +341,4 @@ class _LabeledInput extends StatelessWidget {
       ],
     );
   }
-}
+}

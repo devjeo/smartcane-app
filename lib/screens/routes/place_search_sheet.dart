@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../a11y/semantics_helpers.dart';
 import '../../models/geo_point.dart';
 import '../../models/route_model.dart';
 import '../../services/route_service.dart';
@@ -157,6 +158,7 @@ class _PlaceSearchSheetState extends State<_PlaceSearchSheet> {
                             fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.textMain)),
                   ),
                   IconButton(
+                    tooltip: 'Close search',
                     icon: const Icon(Icons.close, color: AppColors.textSub),
                     onPressed: () => Navigator.of(context).pop(),
                   ),
@@ -165,7 +167,9 @@ class _PlaceSearchSheetState extends State<_PlaceSearchSheet> {
             ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: TextField(
+              child: Semantics(
+                label: 'Search for a place',
+                child: TextField(
                 controller: _controller,
                 autofocus: true,
                 textInputAction: TextInputAction.search,
@@ -189,13 +193,13 @@ class _PlaceSearchSheetState extends State<_PlaceSearchSheet> {
                     borderSide: BorderSide.none,
                   ),
                 ),
-              ),
+              )),
             ),
             if (_error != null)
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-                child: Text(_error!,
-                    style: const TextStyle(color: AppColors.alert, fontSize: 13)),
+                child: LiveText(_error!,
+                    style: const TextStyle(color: AppColors.alert, fontSize: 14)),
               ),
             Expanded(
               child: ListView.separated(

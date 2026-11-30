@@ -4,7 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../a11y/semantics_helpers.dart';
 import '../../models/device_model.dart';
+import '../../models/geo_point.dart';
+import '../../services/location_describer.dart';
+import '../dashboard/home_urgency.dart' show kLowBatteryPercent;
+import '../widgets/location_summary_card.dart';
 import '../../services/main_tab_controller.dart';
 import '../../services/location_filter.dart' show haversineM;
 import '../../services/supabase_service.dart';
@@ -12,7 +17,7 @@ import '../geofence_editor/geofence_editor_screen.dart' show GeofenceZone;
 import 'trail_smoothing.dart';
 
 const List<Color> kTrackColors = [
-  Color(0xFF007BFF), Color(0xFFFF3B30), Color(0xFF34C759), Color(0xFFFF9500), Color(0xFFAF52DE),
+  Color(0xFF0062CC), Color(0xFFFF3B30), Color(0xFF34C759), Color(0xFFFF9500), Color(0xFFAF52DE),
   Color(0xFFFF2D55), Color(0xFF5856D6), Color(0xFFFFCC00), Color(0xFF00C7BE), Color(0xFF32ADE6),
 ];
 
@@ -171,6 +176,47 @@ class _TrackerScreenState extends State<TrackerScreen>
     if (m < 25) return "You're at the cane";
     if (m < 1000) return "You're ${m.round()} m away";
     return "You're ${(m / 1000).toStringAsFixed(1)} km away";
+  }
+
+  /// The same, for a screen reader, with a compass direction:
+  /// "The cane is 120 meters north-east of you".
+  String _distanceWords() {
+    final g = _guardianPos;
+    if (g == null) return '';
+    final c = _pinLocation;
+    final d = directionWords(GeoPoint(g.latitude, g.longitude), GeoPoint(c.latitude, c.longitude));
+    return d.startsWith('right here') ? 'The cane is right here with you' : 'The cane is $d';
+  }
+
+  /// The "You're 120 m away" row inside the location card. One stop for the
+  /// screen reader; NOT a live region (it changes with every GPS step), so it
+  /// is read when the person reaches it. Null when we have no distance.
+  Widget? _distanceRow() {
+    final m = _guardianToCaneM;
+    if (m == null) return null;
+    final near = m < 25;
+    return SpeakGroup(
+      label: _distanceWords(),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(near ? Icons.check_circle : Icons.straighten,
+                size: 16, color: near ? const Color(0xFF157A39) : const Color(0xFF1E293B)),
+            const SizedBox(width: 6),
+            Text(_distanceText(m),
+                style: const TextStyle(
+                    fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF1E293B))),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -483,7 +529,7 @@ class _TrackerScreenState extends State<TrackerScreen>
     if (_polygonCache != null && identical(_polygonZones, _zones)) return _polygonCache!;
     final set = _zones.map((z) {
       final safe = z.type == 'safe';
-      final c = safe ? const Color(0xFF22C55E) : const Color(0xFFEF4444);
+      final c = safe ? const Color(0xFF157A39) : const Color(0xFFB91C1C);
       return Polygon(
         polygonId: PolygonId('zone_${z.id}'),
         points: z.coordinates,
@@ -580,7 +626,8 @@ class _TrackerScreenState extends State<TrackerScreen>
       Marker(
         markerId: const MarkerId('cane'),
         position: at ?? _pinLocation,
-        infoWindow: InfoWindow(title: _deviceName),
+        infoWindow: InfoWindow(
+            title: '$_deviceName, ${_isOnline ? 'online' : 'offline'}${_isStale ? ', position may be out of date' : ''}'),
         // A stale position is drawn faded (Google's built-in pins have no grey).
         alpha: _isStale ? 0.5 : 1.0,
         icon: BitmapDescriptor.defaultMarkerWithHue(_isStale || !_isOnline ? BitmapDescriptor.hueViolet : BitmapDescriptor.hueAzure),
@@ -595,11 +642,23 @@ class _TrackerScreenState extends State<TrackerScreen>
     final isAdmin = widget.userRole == 'admin' || widget.userRole == 'owner';
     final locAt = _locationAt;
 
-    return Scaffold(
+    // Reading order (TalkBack): Back, then the bottom panel (name, place,
+    // distance, Open in Maps, Copy, Battery, Status, Location, Routes, Logs),
+    // then the map buttons, then the map last. See ReadOrder.
+    // namesRoute: on open TalkBack says only this short title.
+    return Semantics(
+      scopesRoute: true,
+      namesRoute: true,
+      explicitChildNodes: true,
+      label: 'Tracking $_deviceName',
+      child: Scaffold(
       body: Stack(
         children: [
           // Only the map rebuilds while the pin glides (not the whole screen).
-          ValueListenableBuilder<LatLng?>(
+          ReadOrder(5, child: Semantics(
+            label: 'Map showing where $_deviceName is. The same information, in words, '
+                'is in the location summary at the bottom of the screen.',
+            child: ValueListenableBuilder<LatLng?>(
             valueListenable: _shown,
             builder: (context, shown, _) => GoogleMap(
               initialCameraPosition: CameraPosition(target: _caneLocation, zoom: 17),
@@ -613,43 +672,22 @@ class _TrackerScreenState extends State<TrackerScreen>
               myLocationButtonEnabled: false,
             ),
           ),
-
-          // How far the guardian is from the cane (under the back button)
-          if (_guardianToCaneM != null)
-            Positioned(
-              left: 20,
-              top: insets.top + 70,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(18),
-                  boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 5)],
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(_guardianToCaneM! < 25 ? Icons.check_circle : Icons.straighten,
-                        size: 16,
-                        color: _guardianToCaneM! < 25 ? const Color(0xFF22C55E) : const Color(0xFF1E293B)),
-                    const SizedBox(width: 6),
-                    Text(_distanceText(_guardianToCaneM!),
-                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF1E293B))),
-                  ],
-                ),
-              ),
-            ),
+          )),
 
           // Back (left) and recenter (right)
           Positioned(
             left: 20,
             top: insets.top + 15,
-            child: _RoundButton(icon: Icons.arrow_back, onTap: () => Navigator.of(context).pop()),
+            child: ReadOrder(0, child: _RoundButton(icon: Icons.arrow_back, label: 'Back', onTap: () => Navigator.of(context).pop())),
           ),
           Positioned(
             right: 20,
             top: insets.top + 15,
-            child: _RoundButton(icon: Icons.my_location, onTap: _recenter, active: _follow),
+            child: ReadOrder(2, child: _RoundButton(
+                icon: Icons.my_location,
+                label: _follow ? 'Following the cane. Tap to recenter' : 'Recenter map on the cane',
+                onTap: _recenter,
+                active: _follow)),
           ),
 
           // Stale-location banner, between the two buttons
@@ -658,7 +696,7 @@ class _TrackerScreenState extends State<TrackerScreen>
               left: 76,
               right: 76,
               top: insets.top + 18,
-              child: Container(
+              child: ExcludeSemantics(child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
                 decoration: BoxDecoration(
                   color: const Color(0xFFFFFBEB),
@@ -675,19 +713,20 @@ class _TrackerScreenState extends State<TrackerScreen>
                     Flexible(
                       child: Text('Location from ${_agoText(locAt)}',
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF92400E))),
+                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF92400E))),
                     ),
                   ],
                 ),
-              ),
+              )),
             ),
 
           // Trip history (pick specific walks / sessions), under the recenter button
           Positioned(
             right: 20,
             top: insets.top + 70,
-            child: _RoundButton(
+            child: ReadOrder(3, child: _RoundButton(
               icon: Icons.layers,
+              label: 'Trip history',
               onTap: () => showTripHistorySheet(
                 context,
                 // Getters, not copies: the sheet re-reads the CURRENT trips
@@ -698,7 +737,7 @@ class _TrackerScreenState extends State<TrackerScreen>
                 onToggle: _toggleTrip,
               ),
               badgeCount: _activeTripIds.length > 1 ? _activeTripIds.length : null,
-            ),
+            )),
           ),
 
           if (_tappedTripId != null)
@@ -706,7 +745,7 @@ class _TrackerScreenState extends State<TrackerScreen>
               top: insets.top + 70,
               left: 0,
               right: 0,
-              child: Center(
+              child: ReadOrder(4, child: Center(
                 child: AnimatedOpacity(
                   opacity: _toastVisible ? 1 : 0,
                   duration: const Duration(milliseconds: 500),
@@ -723,13 +762,13 @@ class _TrackerScreenState extends State<TrackerScreen>
                     ),
                   ),
                 ),
-              ),
+              )),
             ),
 
           // Bottom panel
           Align(
             alignment: Alignment.bottomCenter,
-            child: Container(
+            child: ReadOrder(1, child: Container(
               width: double.infinity,
               padding: EdgeInsets.fromLTRB(25, 25, 25, insets.bottom + 20),
               decoration: const BoxDecoration(
@@ -740,7 +779,10 @@ class _TrackerScreenState extends State<TrackerScreen>
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Row(
+                  // ONE stop: "Cane name: Smart Cane. Live."
+                  SpeakGroup(
+                    label: Spoken.join([Spoken.caneName(_deviceName), _isOnline ? 'Live' : 'Offline']),
+                    child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Flexible(
@@ -750,19 +792,31 @@ class _TrackerScreenState extends State<TrackerScreen>
                       ),
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                        decoration: BoxDecoration(color: _isOnline ? const Color(0xFF22C55E) : const Color(0xFF94A3B8), borderRadius: BorderRadius.circular(15)),
-                        child: Text(_isOnline ? 'Live' : 'Offline', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12)),
+                        decoration: BoxDecoration(color: _isOnline ? const Color(0xFF157A39) : const Color(0xFF475569), borderRadius: BorderRadius.circular(15)),
+                        child: Text(_isOnline ? 'Live' : 'Offline', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14)),
                       ),
                     ],
+                  )),
+                  const SizedBox(height: 12),
+                  // The position in words (the map is not the only way to know).
+                  LocationSummaryCard(
+                    name: _deviceName,
+                    lat: _hasRealLocation ? _pinLocation.latitude : null,
+                    lng: _hasRealLocation ? _pinLocation.longitude : null,
+                    updatedAt: locAt,
+                    online: _isOnline,
+                    stale: _isStale,
+                    below: _distanceRow(),
+                    updatedElsewhere: true, // the Location box below says it
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 14),
                   Row(
                     children: [
-                      Expanded(child: _SensorItem(icon: Icons.battery_charging_full_outlined, iconColor: _isOnline ? const Color(0xFF22C55E) : const Color(0xFF64748B), label: 'Battery', value: '$_battery%')),
+                      Expanded(child: SpeakGroup(label: Spoken.battery(_battery, lowAt: kLowBatteryPercent), child: _SensorItem(icon: Icons.battery_charging_full_outlined, iconColor: _isOnline ? const Color(0xFF157A39) : const Color(0xFF475569), label: 'Battery', value: '$_battery%'))),
                       const SizedBox(width: 10),
-                      Expanded(child: _SensorItem(icon: Icons.directions_walk_outlined, iconColor: const Color(0xFF007BFF), label: 'Status', value: _activityText)),
+                      Expanded(child: SpeakGroup(label: Spoken.activity(_activityStatus), child: _SensorItem(icon: Icons.directions_walk_outlined, iconColor: const Color(0xFF0062CC), label: 'Status', value: _activityText))),
                       const SizedBox(width: 10),
-                      Expanded(child: _SensorItem(icon: Icons.place_outlined, iconColor: _isStale ? const Color(0xFFF59E0B) : const Color(0xFF64748B), label: 'Location', value: locAt == null ? 'Unknown' : _agoText(locAt))),
+                      Expanded(child: SpeakGroup(label: Spoken.locationUpdated(locAt), child: _SensorItem(icon: Icons.place_outlined, iconColor: _isStale ? const Color(0xFFA94C08) : const Color(0xFF475569), label: 'Location', value: locAt == null ? 'Unknown' : _agoText(locAt)))),
                     ],
                   ),
                   const SizedBox(height: 16),
@@ -773,6 +827,7 @@ class _TrackerScreenState extends State<TrackerScreen>
                           child: _PanelButton(
                             icon: Icons.alt_route,
                             label: 'Routes',
+                            hint: 'Opens the routes for $_deviceName',
                             onTap: () => Navigator.of(context).pushNamed('/routes', arguments: {
                               'id': widget.deviceId,
                               'name': widget.deviceName,
@@ -787,6 +842,7 @@ class _TrackerScreenState extends State<TrackerScreen>
                         child: _PanelButton(
                           icon: Icons.description_outlined,
                           label: 'Logs',
+                          hint: 'Opens the logs for $_deviceName',
                           onTap: () {
                             Navigator.of(context).pop();
                             MainTabController.instance.showLogsFiltered(device: widget.deviceId, category: 'All Types');
@@ -797,23 +853,37 @@ class _TrackerScreenState extends State<TrackerScreen>
                   ),
                 ],
               ),
-            ),
+            )),
           ),
         ],
       ),
-    );
+    ));
   }
 }
 
 class _RoundButton extends StatelessWidget {
   final IconData icon;
+  final String label;
   final VoidCallback onTap;
   final int? badgeCount;
   final bool active; // e.g. "following" is on
-  const _RoundButton({required this.icon, required this.onTap, this.badgeCount, this.active = false});
+  const _RoundButton(
+      {required this.icon, required this.label, required this.onTap, this.badgeCount, this.active = false});
 
   @override
   Widget build(BuildContext context) {
+    return Semantics(
+      container: true,
+      button: true,
+      label: badgeCount == null ? label : '$label, $badgeCount selected',
+      toggled: active ? true : null,
+      excludeSemantics: true,
+      onTap: onTap,
+      child: _buildVisual(),
+    );
+  }
+
+  Widget _buildVisual() {
     return Stack(
       clipBehavior: Clip.none,
       children: [
@@ -821,8 +891,8 @@ class _RoundButton extends StatelessWidget {
           onTap: onTap,
           borderRadius: BorderRadius.circular(25),
           child: Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(color: active ? const Color(0xFF007BFF) : Colors.white, shape: BoxShape.circle, boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 5)]),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: active ? const Color(0xFF0062CC) : Colors.white, shape: BoxShape.circle, boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 5)]),
             child: Icon(icon, size: 24, color: active ? Colors.white : const Color(0xFF1E293B)),
           ),
         ),
@@ -834,7 +904,7 @@ class _RoundButton extends StatelessWidget {
               width: 20,
               height: 20,
               alignment: Alignment.center,
-              decoration: const BoxDecoration(color: Color(0xFFEF4444), shape: BoxShape.circle),
+              decoration: const BoxDecoration(color: Color(0xFFB91C1C), shape: BoxShape.circle),
               child: Text('$badgeCount', style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
             ),
           ),
@@ -847,15 +917,20 @@ class _PanelButton extends StatelessWidget {
   final IconData icon;
   final String label;
   final VoidCallback onTap;
-  const _PanelButton({required this.icon, required this.label, required this.onTap});
+  final String? hint;
+  const _PanelButton({required this.icon, required this.label, required this.onTap, this.hint});
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
+    return A11yButton(
+      label: label,
+      hint: hint,
+      onTap: onTap,
+      child: InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(12),
       child: Container(
-        height: 44,
+        constraints: const BoxConstraints(minHeight: 44),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(12),
           border: Border.all(color: const Color(0xFFE2E8F0)),
@@ -870,7 +945,7 @@ class _PanelButton extends StatelessWidget {
           ],
         ),
       ),
-    );
+    ));
   }
 }
 
@@ -890,7 +965,7 @@ class _SensorItem extends StatelessWidget {
         children: [
           Icon(icon, size: 24, color: iconColor),
           const SizedBox(height: 8),
-          Text(label, style: const TextStyle(fontSize: 12, color: Color(0xFF64748B))),
+          Text(label, style: const TextStyle(fontSize: 14, color: Color(0xFF475569))),
           const SizedBox(height: 4),
           Text(value,
               maxLines: 1,
@@ -928,7 +1003,7 @@ void showTripHistorySheet(BuildContext context, {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   const Text('Trip History', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Color(0xFF1E293B))),
-                  IconButton(icon: const Icon(Icons.cancel, size: 30, color: Color(0xFF64748B)), onPressed: () => Navigator.pop(ctx)),
+                  IconButton(tooltip: 'Close trip history', icon: const Icon(Icons.cancel, size: 30, color: Color(0xFF475569)), onPressed: () => Navigator.pop(ctx)),
                 ],
               ),
               Expanded(
@@ -937,11 +1012,21 @@ void showTripHistorySheet(BuildContext context, {
                   itemBuilder: (ctx, index) {
                     final item = trips[index];
                     final isSelected = activeTripIds.contains(item.id);
-                    return InkWell(
-                      onTap: () {
-                        onToggle(item.id);
-                        setModalState(() {});
-                      },
+                    void toggle() {
+                      onToggle(item.id);
+                      setModalState(() {});
+                    }
+                    return Semantics(
+                      container: true,
+                      button: true,
+                      selected: isSelected,
+                      label: '${item.dateStr}, ${item.startTime} to ${item.endTime}',
+                      hint: isSelected ? 'Selected. Double tap to hide this trip on the map'
+                          : 'Not selected. Double tap to show this trip on the map',
+                      onTap: toggle,
+                      excludeSemantics: true,
+                      child: InkWell(
+                      onTap: toggle,
                       child: Container(
                         padding: EdgeInsets.symmetric(vertical: 15, horizontal: isSelected ? 10 : 0),
                         decoration: BoxDecoration(
@@ -960,7 +1045,7 @@ void showTripHistorySheet(BuildContext context, {
                                   children: [
                                     Text(item.dateStr, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF1E293B))),
                                     const SizedBox(height: 2),
-                                    Text('${item.startTime} - ${item.endTime}', style: const TextStyle(fontSize: 13, color: Color(0xFF64748B))),
+                                    Text('${item.startTime} - ${item.endTime}', style: const TextStyle(fontSize: 14, color: Color(0xFF475569))),
                                   ],
                                 ),
                               ],
@@ -969,8 +1054,8 @@ void showTripHistorySheet(BuildContext context, {
                               width: 24,
                               height: 24,
                               decoration: BoxDecoration(
-                                color: isSelected ? const Color(0xFF007BFF) : Colors.transparent,
-                                border: Border.all(color: isSelected ? const Color(0xFF007BFF) : const Color(0xFFCBD5E1), width: 2),
+                                color: isSelected ? const Color(0xFF0062CC) : Colors.transparent,
+                                border: Border.all(color: isSelected ? const Color(0xFF0062CC) : const Color(0xFFCBD5E1), width: 2),
                                 borderRadius: BorderRadius.circular(6),
                               ),
                               child: isSelected ? const Icon(Icons.check, size: 16, color: Colors.white) : null,
@@ -978,7 +1063,7 @@ void showTripHistorySheet(BuildContext context, {
                           ],
                         ),
                       ),
-                    );
+                    ));
                   },
                 ),
               ),

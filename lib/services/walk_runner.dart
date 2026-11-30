@@ -4,15 +4,17 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter_background_service/flutter_background_service.dart';
-import 'package:flutter_tts/flutter_tts.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/geo_point.dart';
 import '../models/route_model.dart';
 import 'geo_utils.dart';
+import 'haptic_service.dart';
 import 'nav_engine.dart';
 import 'route_service.dart';
+import 'screen_reader_presence.dart';
+import 'speech_service.dart';
 
 /// SharedPreferences key that remembers the walk in progress, so it can pick
 /// up again if the background service restarts.
@@ -28,6 +30,7 @@ const String kWalkPref = 'walk_active';
 ///                      walkGuideBack {}     (plan the way back to the route)
 ///   runner -> screen   walkState {...}      (see _buildState)
 ///                      walkCue {haptic, text}
+///                      walkSay {text}       (screen reader on screen: let it read this)
 class WalkRunner {
   WalkRunner._();
   static final WalkRunner instance = WalkRunner._();
@@ -37,9 +40,6 @@ class WalkRunner {
   static const _farFromStartM = 40.0; // farther than this from the line: guide to the start
   static const _maxPlans = 6;
   static const _reportEvery = 5; // seconds
-
-  final FlutterTts _tts = FlutterTts();
-  bool _ttsReady = false;
 
   ServiceInstance? _service;
   StreamSubscription<Position>? _posSub;
@@ -652,18 +652,27 @@ class WalkRunner {
   Future<void> _say(String text) async {
     if (text.isEmpty) return;
     _lastSpoken = text;
-    try {
-      if (!_ttsReady) {
-        _ttsReady = true;
-        await _tts.setLanguage('en-US');
-        await _tts.setSpeechRate(0.45);
-      }
-      await _tts.speak(text);
-    } catch (_) {}
+    // A screen reader is reading the walk screen right now: hand the text to
+    // the screen, which gives it to TalkBack, instead of talking over it. If
+    // the screen is off or the hand-off cannot be sent, speak ourselves.
+    final svc = _service;
+    if (svc != null && await ScreenReaderPresence.isPresent()) {
+      try {
+        svc.invoke('walkSay', {'text': text});
+        return;
+      } catch (_) {}
+    }
+    await SpeechService.instance.speak(text);
   }
 
+  /// Vibrates for a cue. This runs here, in the background service, so it
+  /// keeps working with the screen off. (It used to be sent to the screen
+  /// as a `walkCue` event and buzzed there, which only worked while the app
+  /// was on screen.) The event is still sent for anything that wants to show
+  /// the cue text, but the screen no longer vibrates for it.
   void _cue(Haptic h, String text) {
     if (h == Haptic.none) return;
+    HapticService.instance.play(h);
     try {
       _service?.invoke('walkCue', {'haptic': h.name, 'text': text});
     } catch (_) {}

@@ -6,10 +6,14 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../services/background_location_service.dart'
     show restartBackgroundTracking, kServiceHasMicPref, kServiceHasCamPref;
+import '../../a11y/semantics_helpers.dart';
 import '../../models/device_model.dart';
+import '../dashboard/home_urgency.dart' show kLowBatteryPercent;
 import '../../services/main_tab_controller.dart';
 import '../../services/supabase_service.dart';
 import '../../theme/app_colors.dart';
+import '../widgets/where_am_i_button.dart';
+import 'voice_settings_card.dart';
 
 /// "My Cane" tab: shown to accounts that CARRY a cane (share role 'user').
 /// Shows the cane(s) they carry and a readiness checklist for this phone,
@@ -97,7 +101,7 @@ class _UserHomeScreenState extends State<UserHomeScreen> with WidgetsBindingObse
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _loadError = 'Could not load your cane. Pull down to retry.';
+        _loadError = 'Could not load your cane.';
       });
     }
   }
@@ -260,16 +264,29 @@ class _UserHomeScreenState extends State<UserHomeScreen> with WidgetsBindingObse
                 child: Center(child: CircularProgressIndicator()),
               )
             else if (_loadError != null)
-              _notice(_loadError!, AppColors.alert)
+              _notice(_loadError!, AppColors.alert,
+                  actionLabel: 'Try again', onAction: () {
+                setState(() => _loading = true);
+                _refreshAll();
+              })
             else if (_canes.isEmpty)
               _notice('You are not linked to any cane yet. You can link one from Account.',
-                  AppColors.textSub)
+                  AppColors.textSub,
+                  actionLabel: 'Go to Account',
+                  onAction: () => MainTabController.instance.showTab(AppTab.account))
             else ...[
               if (showStatus) _statusCard(failing.length, allKnown),
               for (final c in _canes) _caneCard(c),
             ],
 
             const SizedBox(height: 8),
+            if (!_loading && _loadError == null && _canes.isNotEmpty) ...[
+              const Padding(
+                padding: EdgeInsets.only(bottom: 14),
+                child: WhereAmIButton(),
+              ),
+              const VoiceSettingsCard(),
+            ],
             _readinessSection(checks, failing, allKnown),
           ],
         ),
@@ -341,7 +358,11 @@ class _UserHomeScreenState extends State<UserHomeScreen> with WidgetsBindingObse
     );
   }
 
-  Widget _notice(String text, Color color) => Container(
+  /// A message card. It is a live region, so a screen reader says it when it
+  /// appears, and it can carry a real button (pull-to-refresh is a gesture a
+  /// screen-reader user cannot rely on).
+  Widget _notice(String text, Color color, {String? actionLabel, VoidCallback? onAction}) => Container(
+        width: double.infinity,
         padding: const EdgeInsets.all(16),
         margin: const EdgeInsets.only(bottom: 14),
         decoration: BoxDecoration(
@@ -349,7 +370,26 @@ class _UserHomeScreenState extends State<UserHomeScreen> with WidgetsBindingObse
           borderRadius: BorderRadius.circular(15),
           border: Border.all(color: AppColors.border),
         ),
-        child: Text(text, style: TextStyle(fontSize: 14, color: color)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Semantics(
+              liveRegion: true,
+              container: true,
+              child: Text(text, style: TextStyle(fontSize: 14, color: color)),
+            ),
+            if (actionLabel != null && onAction != null) ...[
+              const SizedBox(height: 10),
+              ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48),
+                child: OutlinedButton(
+                  onPressed: onAction,
+                  child: Text(actionLabel, style: const TextStyle(fontSize: 15)),
+                ),
+              ),
+            ],
+          ],
+        ),
       );
 
   /// Cane name, guardian, Online/Offline, battery, and the one main button.
@@ -364,6 +404,12 @@ class _UserHomeScreenState extends State<UserHomeScreen> with WidgetsBindingObse
     final guardianText = guardian?.trim().isNotEmpty == true ? guardian!.trim() : 'unknown';
     final color = online ? AppColors.online : AppColors.offline;
     final name = c['name'] as String? ?? 'Smart Cane';
+    final spoken = Spoken.join([
+      Spoken.caneName(name),
+      online ? 'Online' : 'Offline',
+      online ? Spoken.battery(battery, lowAt: kLowBatteryPercent) : 'Battery unknown',
+      'Guardian: $guardianText',
+    ]);
 
     return Container(
       padding: const EdgeInsets.all(18),
@@ -376,9 +422,14 @@ class _UserHomeScreenState extends State<UserHomeScreen> with WidgetsBindingObse
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          SpeakGroup(
+            label: spoken,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
           Row(
             children: [
-              Icon(Icons.accessible_forward, size: 30, color: color),
+              ExcludeSemantics(child: Icon(Icons.directions_walk, size: 30, color: color)),
               const SizedBox(width: 12),
               Expanded(
                 child: Text(name,
@@ -392,7 +443,7 @@ class _UserHomeScreenState extends State<UserHomeScreen> with WidgetsBindingObse
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Text(online ? 'Online' : 'Offline',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: color)),
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: color)),
               ),
             ],
           ),
@@ -414,14 +465,16 @@ class _UserHomeScreenState extends State<UserHomeScreen> with WidgetsBindingObse
               ),
             ],
           ),
+              ],
+            ),
+          ),
           const SizedBox(height: 16),
           Semantics(
             button: true,
             label: 'Start a walk with $name',
             excludeSemantics: true,
-            child: SizedBox(
-              width: double.infinity,
-              height: 56,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 56, minWidth: double.infinity),
               child: ElevatedButton.icon(
                 onPressed: () => Navigator.of(context).pushNamed('/routes', arguments: {
                   'id': c['id'].toString(),
@@ -510,7 +563,7 @@ class _UserHomeScreenState extends State<UserHomeScreen> with WidgetsBindingObse
           'Samsung phones: also open Settings > Battery > Background usage limits and make sure SmartCane is '
           'not in "Sleeping apps" or "Deep sleeping apps". On other brands, look for "Autostart" or '
           '"Battery saver" and allow SmartCane.',
-          style: TextStyle(fontSize: 12, color: Color(0xFF92400E), height: 1.5),
+          style: TextStyle(fontSize: 14, color: Color(0xFF92400E), height: 1.5),
         ),
       );
 }
@@ -555,7 +608,7 @@ class _CheckRow extends StatelessWidget {
                         fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.textMain)),
                 const SizedBox(height: 2),
                 Text(check.fixText,
-                    style: const TextStyle(fontSize: 12, color: AppColors.textSub, height: 1.4)),
+                    style: const TextStyle(fontSize: 14, color: AppColors.textSub, height: 1.4)),
               ],
             ),
           ),
@@ -564,8 +617,8 @@ class _CheckRow extends StatelessWidget {
             button: true,
             label: 'Fix ${check.title}',
             excludeSemantics: true,
-            child: SizedBox(
-              height: 48,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
               child: FilledButton(
                 onPressed: check.onFix,
                 style: FilledButton.styleFrom(

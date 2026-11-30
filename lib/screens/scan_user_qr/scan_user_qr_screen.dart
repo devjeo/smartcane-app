@@ -45,6 +45,35 @@ class _ScanUserQrScreenState extends State<ScanUserQrScreen> {
     return raw.replaceFirst('Exception: ', '');
   }
 
+  bool _torchOn = false;
+
+  Future<void> _toggleTorch() async {
+    try {
+      await _controller.toggleTorch();
+      if (mounted) setState(() => _torchOn = !_torchOn);
+    } catch (_) {
+      if (mounted) setState(() => _message = 'This phone has no flashlight the camera can use.');
+    }
+  }
+
+  /// Typing the code is the way in for a guardian who cannot aim a camera.
+  /// Accepts the bare code, the code with spaces or dashes (as the user's
+  /// phone shows it), or the whole "smartcane-user:..." text.
+  Future<void> _typeCode() async {
+    final entered = await showDialog<String>(
+      context: context,
+      builder: (_) => const _CodeDialog(),
+    );
+    if (entered == null) return;
+    var t = entered.replaceAll(RegExp(r'[\s-]'), '');
+    if (t.startsWith(LinkAsUserScreen.qrPrefix)) t = t.substring(LinkAsUserScreen.qrPrefix.length);
+    if (t.isEmpty) {
+      setState(() => _message = 'No code was typed.');
+      return;
+    }
+    await _link(t);
+  }
+
   Future<void> _onDetect(BarcodeCapture capture) async {
     if (_busy) return;
 
@@ -63,6 +92,11 @@ class _ScanUserQrScreenState extends State<ScanUserQrScreen> {
       return;
     }
 
+    await _link(token);
+  }
+
+  Future<void> _link(String token) async {
+    if (_busy) return;
     setState(() {
       _busy = true;
       _message = null;
@@ -88,6 +122,13 @@ class _ScanUserQrScreenState extends State<ScanUserQrScreen> {
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
         title: const Text('Scan the user\'s QR'),
+        actions: [
+          IconButton(
+            tooltip: _torchOn ? 'Turn flashlight off' : 'Turn flashlight on',
+            icon: Icon(_torchOn ? Icons.flash_on : Icons.flash_off),
+            onPressed: _toggleTorch,
+          ),
+        ],
       ),
       body: Stack(
         fit: StackFit.expand,
@@ -122,7 +163,14 @@ class _ScanUserQrScreenState extends State<ScanUserQrScreen> {
             left: 20,
             right: 20,
             bottom: 40,
-            child: Container(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+            // Live region: "Linking...", errors and hints are read as they appear.
+            Semantics(
+              liveRegion: true,
+              container: true,
+              child: Container(
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
                 color: Colors.black.withOpacity(0.7),
@@ -147,9 +195,71 @@ class _ScanUserQrScreenState extends State<ScanUserQrScreen> {
                           height: 1.4),
                     ),
             ),
+            ),
+            const SizedBox(height: 12),
+            ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 52, minWidth: double.infinity),
+              child: FilledButton.icon(
+                onPressed: _busy ? null : _typeCode,
+                icon: const Icon(Icons.keyboard),
+                label: const Text('Type the code instead', style: TextStyle(fontSize: 16)),
+              ),
+            ),
+              ],
+            ),
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Asks for the code shown on the cane user's phone.
+class _CodeDialog extends StatefulWidget {
+  const _CodeDialog();
+
+  @override
+  State<_CodeDialog> createState() => _CodeDialogState();
+}
+
+class _CodeDialogState extends State<_CodeDialog> {
+  final _c = TextEditingController();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Type the code'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Type or paste the code shown under the QR on the cane user\'s phone. '
+              'Spaces and dashes are ignored.'),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _c,
+            autofocus: true,
+            autocorrect: false,
+            enableSuggestions: false,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (v) => Navigator.of(context).pop(v),
+            decoration: const InputDecoration(
+              labelText: 'Link code',
+              border: OutlineInputBorder(),
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.of(context).pop(_c.text), child: const Text('Link')),
+      ],
     );
   }
 }

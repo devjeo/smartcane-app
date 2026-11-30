@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import '../../services/speech_service.dart';
 import '../../services/supabase_service.dart';
 import '../../theme/app_colors.dart';
 
@@ -95,6 +97,11 @@ class _LinkAsUserScreenState extends State<LinkAsUserScreen> {
             _deviceName = (r['device_name'] as String?) ?? 'the cane';
             _step = _Step.claimed;
           });
+          // Without a screen reader nothing else would say it: vibrate and speak.
+          HapticFeedback.heavyImpact();
+          if (!MediaQuery.of(context).accessibleNavigation) {
+            SpeechService.instance.speak('You are linked. You are now the user of $_deviceName.');
+          }
           return;
         }
         if (r['expired'] == true) {
@@ -105,6 +112,30 @@ class _LinkAsUserScreenState extends State<LinkAsUserScreen> {
       } catch (_) {}
       await Future.delayed(const Duration(seconds: 2));
     }
+  }
+
+  /// The code as written text, in groups of 4 ("AB12 CD34 ...") so it can be
+  /// read aloud or typed. It is the same value as in the QR.
+  String _codeText() {
+    final token = _qrData.startsWith(LinkAsUserScreen.qrPrefix)
+        ? _qrData.substring(LinkAsUserScreen.qrPrefix.length)
+        : _qrData;
+    final b = StringBuffer();
+    for (var i = 0; i < token.length; i++) {
+      if (i > 0 && i % 4 == 0) b.write(' ');
+      b.write(token[i]);
+    }
+    return b.toString();
+  }
+
+  /// "A B 1 2, C D 3 4" for a screen reader, so each character is said.
+  String _codeSpoken() => _codeText().split(' ').map((g) => g.split('').join(' ')).join(', ');
+
+  Future<void> _copyCode() async {
+    await Clipboard.setData(ClipboardData(text: _codeText().replaceAll(' ', '')));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('Code copied. You can paste it into a message.')));
   }
 
   String _fmt(Duration d) {
@@ -148,19 +179,49 @@ class _LinkAsUserScreenState extends State<LinkAsUserScreen> {
               style: TextStyle(fontSize: 15, color: AppColors.textSub, height: 1.5),
             ),
             const SizedBox(height: 20),
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.border),
+            Semantics(
+              label: 'QR code for the guardian to scan. The same code is written below.',
+              image: true,
+              child: Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: QrImageView(
+                  data: _qrData,
+                  version: QrVersions.auto,
+                  size: 260,
+                  backgroundColor: Colors.white,
+                ),
               ),
-              child: QrImageView(
-                data: _qrData,
-                version: QrVersions.auto,
-                size: 260,
-                backgroundColor: Colors.white,
+            ),
+            const SizedBox(height: 16),
+            // The same code as text: for someone who cannot scan, the guardian
+            // can type it in ("Type the code instead").
+            const Text('Or give the guardian this code:',
+                style: TextStyle(fontSize: 15, color: AppColors.textSub)),
+            const SizedBox(height: 6),
+            Semantics(
+              label: 'Link code: ${_codeSpoken()}',
+              excludeSemantics: true,
+              child: SelectableText(
+                _codeText(),
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 2,
+                    fontFamily: 'monospace',
+                    color: AppColors.textMain),
               ),
+            ),
+            const SizedBox(height: 6),
+            TextButton.icon(
+              onPressed: _copyCode,
+              icon: const Icon(Icons.copy, size: 18),
+              label: const Text('Copy code'),
             ),
             const SizedBox(height: 16),
             Text(
@@ -177,7 +238,7 @@ class _LinkAsUserScreenState extends State<LinkAsUserScreen> {
             const Text(
               'Turn your screen brightness up. This code works once.',
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12, color: AppColors.textSub),
+              style: TextStyle(fontSize: 14, color: AppColors.textSub),
             ),
             const SizedBox(height: 16),
             TextButton(onPressed: _start, child: const Text('New code')),
@@ -187,15 +248,26 @@ class _LinkAsUserScreenState extends State<LinkAsUserScreen> {
       case _Step.claimed:
         return Column(
           children: [
-            const Icon(Icons.check_circle, size: 72, color: AppColors.success),
-            const SizedBox(height: 16),
-            const Text('You are linked!',
-                style: TextStyle(
-                    fontSize: 22, fontWeight: FontWeight.bold, color: AppColors.textMain)),
-            const SizedBox(height: 8),
-            Text('You are now the user of $_deviceName.',
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 15, color: AppColors.textSub)),
+            // Live region: a screen reader says it the moment the guardian links.
+            Semantics(
+              liveRegion: true,
+              container: true,
+              label: 'You are linked! You are now the user of $_deviceName.',
+              excludeSemantics: true,
+              child: Column(
+                children: [
+                  const Icon(Icons.check_circle, size: 72, color: AppColors.success),
+                  const SizedBox(height: 16),
+                  const Text('You are linked!',
+                      style: TextStyle(
+                          fontSize: 22, fontWeight: FontWeight.bold, color: AppColors.textMain)),
+                  const SizedBox(height: 8),
+                  Text('You are now the user of $_deviceName.',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontSize: 15, color: AppColors.textSub)),
+                ],
+              ),
+            ),
             const SizedBox(height: 24),
             FilledButton(
               onPressed: () => Navigator.of(context).pop(true),

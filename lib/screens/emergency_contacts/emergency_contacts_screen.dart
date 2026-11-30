@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../a11y/semantics_helpers.dart';
 import '../../models/device_model.dart';
 import '../../services/emergency_contacts_service.dart';
 import '../../services/main_tab_controller.dart';
@@ -374,6 +375,12 @@ class _EmergencyContactsScreenState extends State<EmergencyContactsScreen>
         children: [
           Row(
             children: [
+              // ONE stop: who this contact is and where they are in the order.
+              // The move / more buttons next to it stay separate stops.
+              Expanded(
+                child: SpeakGroup(
+                  label: 'Contact ${i + 1} of ${_contacts.length}: ${c.name}, ${c.phone}',
+                  child: Row(children: [
               CircleAvatar(
                 radius: 16,
                 backgroundColor: AppColors.primary,
@@ -391,6 +398,9 @@ class _EmergencyContactsScreenState extends State<EmergencyContactsScreen>
                     Text(c.phone,
                         style: const TextStyle(fontSize: 14, color: AppColors.textSub)),
                   ],
+                ),
+              ),
+                  ]),
                 ),
               ),
               IconButton(
@@ -421,9 +431,9 @@ class _EmergencyContactsScreenState extends State<EmergencyContactsScreen>
           Wrap(
             spacing: 4,
             children: [
-              _MiniSwitch('Call', c.allowCall, (v) => _toggle(c, 'allow_call', v)),
-              _MiniSwitch('Text', c.allowSms, (v) => _toggle(c, 'allow_sms', v)),
-              _MiniSwitch('Active', c.active, (v) => _toggle(c, 'active', v)),
+              _MiniSwitch('Call', c.allowCall, (v) => _toggle(c, 'allow_call', v), c.name),
+              _MiniSwitch('Text', c.allowSms, (v) => _toggle(c, 'allow_sms', v), c.name),
+              _MiniSwitch('Active', c.active, (v) => _toggle(c, 'active', v), c.name),
             ],
           ),
         ],
@@ -442,16 +452,23 @@ class _MiniSwitch extends StatelessWidget {
   final String label;
   final bool value;
   final ValueChanged<bool> onChanged;
-  const _MiniSwitch(this.label, this.value, this.onChanged);
+  final String who; // the contact's name, so three rows of "Call" are not identical
+  const _MiniSwitch(this.label, this.value, this.onChanged, this.who);
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(label, style: const TextStyle(fontSize: 13, color: AppColors.textSub)),
-        Switch(value: value, onChanged: onChanged),
-      ],
+    // One switch stop: "Call, Ana, switch, on".
+    return SpeakGroup(
+      label: '$label, $who',
+      toggled: value,
+      onTap: () => onChanged(!value),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(label, style: const TextStyle(fontSize: 14, color: AppColors.textSub)),
+          Switch(value: value, onChanged: onChanged),
+        ],
+      ),
     );
   }
 }
@@ -552,7 +569,7 @@ class _ContactDialogState extends State<_ContactDialog> {
             if (_err.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 10),
-                child: Text(_err, style: const TextStyle(color: AppColors.alert, fontSize: 13)),
+                child: LiveText(_err, style: const TextStyle(color: AppColors.alert, fontSize: 14)),
               ),
           ],
         ),
